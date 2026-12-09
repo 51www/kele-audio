@@ -287,9 +287,23 @@ view.addEventListener('show-annotation', e => {
 })
 
 // ---- 全书页码（当前页 / 总页）-------------------------------------------
-// foliate 只给「章内」实测页数（page/pages，按屏分页）：以当前章的「字数/屏」
-// 为密度，把各章字数折算成全书页码（当前页实测、总页数换算）。
-// 滚动模式没有静态分页，直接返回 null，由 Dart 退化为全书百分比，不造假页码。
+// foliate 只给「章内」实测页数（page/pages，按屏分页）。注意 pages 含首尾
+// 各一个留白页，内容页数 = pages - 2；直接拿 pages 当章页数会让「字节/页」
+// 密度偏大 1~3 倍（短章更明显），换章时总页数与当前页都会大幅跳变。
+// 这里统一为：当前章用实测内容页数，读过的章把实测页数缓存下来（保证同一次
+// 排版下当前页码只增不减），没读过的章按「字节/页」的全书密度折算。
+// 密度只取「多页正文章」做样本，避免封面/单图章（1 页但字节极少）把总页数
+// 放大成几十倍；样本足够后不再频繁微调（迟滞），否则每读一章分母都会跳 1。
+// 滚动模式没有静态分页，直接返回 null，由 Dart 退化为百分比。
+const PAGE_DENSITY_TOLERANCE = 0.015
+let pageCache = { book: null, key: '', measured: new Map(), cpp: 0 }
+
+function pageLayoutKey() {
+  const s = lastStyle || {}
+  return [s.fontSize, s.lineHeight, s.weight, s.margin, s.mode,
+    innerWidth, innerHeight].join('|')
+}
+
 function estimatePage() {
   try {
     if (lastStyle && lastStyle.mode === 'scrolled') return null
@@ -301,17 +315,66 @@ function estimatePage() {
     if (!secs.length) return null
     const idx = Number((currentContents() && currentContents().index) || 0)
     const sizes = secs.map(s => Number(s && s.size) || 0)
-    const cur = sizes[idx] || 0
-    if (!(cur > 0)) return null
-    const cpp = cur / pages               // 当前章每屏字数（实测密度）
-    let before = 0
-    let total = 0
-    for (let i = 0; i < sizes.length; i++) {
-      total += sizes[i]
-      if (i < idx) before += sizes[i]
+    // 章内实测内容页数（去掉首尾留白页），当前页也归一化到 1..contentPages。
+    const contentPages = Math.max(1, pages - 2)
+    const inChapter = Math.min(Math.max(page, 1), contentPages)
+
+    // 版式/窗口变了，实测页数与密度全部失效，重新积累。
+    const key = pageLayoutKey()
+    if (pageCache.book !== view.book || pageCache.key !== key) {
+      pageCache = { book: view.book, key, measured: new Map(), cpp: 0 }
     }
-    const page1 = Math.floor(before / cpp) + page + 1
-    return { page: page1, pageCount: Math.max(page1, Math.round(total / cpp)) }
+    const cache = pageCache
+    cache.measured.set(idx, contentPages)
+
+    // 全书密度：优先只用多页章（正文章）的实测样本；没有多页章时（诗集、
+    // 图册）退回全部样本，但样本太少时宁可不给页码，也不拿单页封面瞎算。
+    let sampleBytes = 0
+    let samplePages = 0
+    let sampleChapters = 0
+    let allBytes = 0
+    let allPages = 0
+    for (const [i, p] of cache.measured) {
+      const sz = sizes[i] || 0
+      if (!(sz > 0)) continue
+      allBytes += sz
+      allPages += p
+      if (p >= 2) {
+        sampleBytes += sz
+        samplePages += p
+        sampleChapters++
+      }
+    }
+    let next = 0
+    if (samplePages > 0) next = sampleBytes / samplePages
+    else if (allPages >= 3) next = allBytes / allPages
+    if (!(next > 0)) return null
+    // 样本太少时先不显示页码：单章的最后半页会让「字节/页」偏大很多，
+    // 拿 2~3 页的短章校准，总页数可能差一倍——宁可不显示，也不显示再大改。
+    const enough = samplePages > 0
+      ? (samplePages >= 8 || (samplePages >= 3 && sampleChapters >= 2))
+      : allPages >= 3
+    if (!enough) return null
+    // 迟滞：密度变化不足 1.5% 时沿用旧值，避免每读一章总页数就 ±1 抖动。
+    if (!(cache.cpp > 0) ||
+        Math.abs(next - cache.cpp) / cache.cpp > PAGE_DENSITY_TOLERANCE) {
+      cache.cpp = next
+    }
+    const cpp = cache.cpp
+
+    // 当前页之前各章的页数：读过的用实测值，没读过的按密度折算（至少 1 页）。
+    let before = 0
+    for (let i = 0; i < idx; i++) {
+      const m = cache.measured.get(i)
+      if (m != null) before += m
+      else if (sizes[i] > 0) before += Math.max(1, Math.round(sizes[i] / cpp))
+    }
+    const page1 = Math.max(1, before + inChapter)
+    // 总页数按整本书的字节数折算；每章至少 1 页（封面/单图章字节很少但占一页）。
+    let estTotal = 0
+    for (const sz of sizes) if (sz > 0) estTotal += Math.max(1, sz / cpp)
+    const pageCount = Math.max(page1, Math.round(estTotal))
+    return { page: page1, pageCount }
   } catch (e) {
     return null
   }
