@@ -28,18 +28,11 @@ const isFBZ = ({ name, type }) =>
     || name.endsWith('.fb2.zip') || name.endsWith('.fbz')
 
 const makeZipLoader = async file => {
-    const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } =
-        await import('./vendor/zip.js')
-    configure({ useWebWorkers: false })
-    const reader = new ZipReader(new BlobReader(file))
-    const entries = await reader.getEntries()
-    const map = new Map(entries.map(entry => [entry.filename, entry]))
-    const load = f => (name, ...args) =>
-        map.has(name) ? f(map.get(name), ...args) : null
-    const loadText = load(entry => entry.getData(new TextWriter()))
-    const loadBlob = load((entry, type) => entry.getData(new BlobWriter(type)))
-    const getSize = name => map.get(name)?.uncompressedSize ?? 0
-    return { entries, loadText, loadBlob, getSize }
+    // 改用纯 JS 解包（assets/reader/zip-loader.js）：zip.js 依赖原生
+    // DecompressionStream('deflate-raw')，低版本 WebView（如鸿蒙）不支持，
+    // 会直接判为「书籍解析失败」。
+    const { openZip } = await import('../zip-loader.js')
+    return openZip(file)
 }
 
 const getFileEntries = async entry => entry.isFile ? entry

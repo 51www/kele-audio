@@ -312,7 +312,7 @@ class _ReaderPageState extends State<ReaderPage>
         if (!mounted) return;
         setState(() {
           _loading = false;
-          _error = '书籍解析失败，文件可能已损坏';
+          _error = _loadErrorMessage();
         });
         return;
       }
@@ -361,6 +361,15 @@ class _ReaderPageState extends State<ReaderPage>
     } finally {
       _opening = false;
     }
+  }
+
+  /// 打开失败文案：保留 WebView 回传的原始原因，低版本内核/损坏文件能直接看出。
+  String _loadErrorMessage() {
+    const base = '书籍解析失败，文件可能已损坏';
+    final detail = _bridge.lastLoadError?.trim();
+    if (detail == null || detail.isEmpty) return base;
+    final brief = detail.length > 160 ? '${detail.substring(0, 160)}…' : detail;
+    return '$base\n$brief';
   }
 
   /// 页码文案：翻页模式给出「当前页 / 总页数」，滚动模式无静态分页返回 null。
@@ -921,7 +930,7 @@ class _ReaderPageState extends State<ReaderPage>
                 initialUrlRequest: URLRequest(
                   url: WebUri(
                     'https://$_assetDomain/assets/flutter_assets/assets/reader/index.html'
-                    '?rv=2016',
+                    '?rv=2017',
                   ),
                 ),
                 initialSettings: InAppWebViewSettings(

@@ -202,6 +202,12 @@ class ReaderBridge {
   bool _ready = false;
   Completer<bool>? _loadCompleter;
 
+  /// 最近一次打开书籍失败时 JS 侧回传的原因（成功/未报错为 null）。
+  ///
+  /// 解析失败在 WebView 内被 catch 后只剩布尔结果，页面只能给出笼统提示；
+  /// 保留原始原因便于定位（如低版本内核不支持某解压格式）。
+  String? lastLoadError;
+
   bool get isReady => _ready;
 
   /// 必须在 `onWebViewCreated` 内调用（注册 JS handler + 保存 controller）。
@@ -290,7 +296,9 @@ class ReaderBridge {
         final cfi = p['cfi']?.toString() ?? '';
         if (cfi.isNotEmpty) onAnnotationTap?.call(cfi);
       case 'onError':
-        onError?.call(p['message']?.toString() ?? '未知错误');
+        final message = p['message']?.toString() ?? '未知错误';
+        lastLoadError = message;
+        onError?.call(message);
         if (_loadCompleter?.isCompleted == false) {
           _loadCompleter!.complete(false);
         }
@@ -310,15 +318,18 @@ class ReaderBridge {
     if (_controller == null) return false;
     final completer = Completer<bool>();
     _loadCompleter = completer;
+    lastLoadError = null;
     try {
       final b64 = base64Encode(bytes);
       _send('window.reader.beginLoad(${b64.length})');
       for (var i = 0; i < b64.length; i += chunkSize) {
         final end = (i + chunkSize > b64.length) ? b64.length : i + chunkSize;
+        // 个别 WebView 执行脚本不回传返回值（null）并不代表写入失败，
+        // 是否完整由 finishLoad 里的长度校验兜底，这里只拦明确的失败。
         final ok = await _eval(
           "window.reader.pushChunk('${b64.substring(i, end)}')",
         );
-        if (ok == null) return false;
+        if (ok == false) return false;
       }
       await _eval('window.reader.finishLoad(${jsonEncode(fileName)})');
       return await completer.future.timeout(

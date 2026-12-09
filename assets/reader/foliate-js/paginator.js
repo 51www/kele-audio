@@ -439,6 +439,10 @@ export class Paginator extends HTMLElement {
     #scrollBounds
     #touchState
     #touchScrolled
+    // load() 失败的章（spine 指向缺失/损坏文件）：翻页时跳过，避免卡死在同一页。
+    #broken = new Set()
+    // 滚动模式起手信息：只有章末/章首再拖才切章。
+    #scrollTouch
     #lastVisibleRange
     #animToken = 0 // 每次新的滚动动画/手势递增，旧动画据此自行让位
     #edgeL
@@ -851,7 +855,17 @@ export class Paginator extends HTMLElement {
     #onTouchStart(e) {
         const touch = e.changedTouches?.[0]
         if (!touch || this.#touchState) return
-        if (!this.#view || !this.sections?.length || this.scrolled) return
+        if (!this.#view || !this.sections?.length) return
+        if (this.scrolled) {
+            // 滚动模式靠原生滚动，只有「章末继续向上 / 章首继续向下」才切章。
+            const el = this.#container
+            this.#scrollTouch = {
+                x: touch.screenX, y: touch.screenY,
+                atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
+                atStart: el.scrollTop <= 1,
+            }
+            return
+        }
         const { scrollProp, size, pages } = this
         const origin = this.#container[scrollProp]
         // 新手势立刻接管进行中的翻页动画：从当前视觉位置继续跟手。
@@ -879,11 +893,12 @@ export class Paginator extends HTMLElement {
         }
     }
     #onTouchMove(e) {
+        if (this.scrolled) return this.#scrollTouchMove(e)
         const state = this.#touchState
         if (!state) return
         if (state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
-        if (this.scrolled || state.pinched) return
+        if (state.pinched) return
         if (e.touches.length > 1) {
             if (this.#touchScrolled) e.preventDefault()
             return
@@ -906,8 +921,26 @@ export class Paginator extends HTMLElement {
         this.#touchScrolled = true
         this.#dragTo(dx, dy)
     }
+    // 滚动模式：单屏内容（封面/扉页图）没有任何可滚动量，若不接管这里就会
+    // 彻底卡住，只能从目录跳走。达到章末/章首后继续拖动即切到相邻章。
+    #scrollTouchMove(e) {
+        const state = this.#scrollTouch
+        if (!state) return
+        const touch = e.changedTouches?.[0]
+        if (!touch) return
+        const dy = state.y - touch.screenY
+        const dx = state.x - touch.screenX
+        if (Math.abs(dy) < 48 || Math.abs(dx) > Math.abs(dy)) return
+        const dir = dy > 0 ? 1 : -1
+        if (dir > 0 ? !state.atEnd : !state.atStart) return
+        if (this.#adjacentIndex(dir) == null) return
+        this.#scrollTouch = null
+        if (dir > 0) this.next()
+        else this.prev()
+    }
     #onTouchEnd(e) {
         this.#touchScrolled = false
+        this.#scrollTouch = null
         const state = this.#touchState
         this.#touchState = null
         if (!state || state.pinched) {
@@ -941,6 +974,7 @@ export class Paginator extends HTMLElement {
     }
     #onTouchCancel() {
         this.#touchScrolled = false
+        this.#scrollTouch = null
         const state = this.#touchState
         this.#touchState = null
         this.#setEdge(0)
@@ -999,20 +1033,27 @@ export class Paginator extends HTMLElement {
         }
         const lastPage = Math.max(1, pages - 2)
         const targetPage = Math.max(1, Math.min(lastPage, state.page + step))
+        const beforeIndex = this.#index
+        const beforeScroll = this.#container[this.scrollProp]
         this.#locked = true
         try {
             await this.#animateTo(sign * size * targetPage, step ? 'page' : 'snap')
         } finally {
             this.#locked = false
         }
+        // 章内实在翻不动（单页章节、分栏尺寸测量异常等）但还有相邻章：
+        // 直接切章，避免停在同一页上「怎么翻也翻不到下一页」。
+        if (step && this.#index === beforeIndex
+            && Math.abs(this.#container[this.scrollProp] - beforeScroll) < 2
+            && this.#adjacentIndex(step > 0 ? 1 : -1) != null) {
+            await this.#turnSection(step > 0 ? 1 : -1)
+        }
     }
     async #turnSection(dir) {
         if (this.#locked) return false
-        const index = this.#adjacentIndex(dir)
-        if (index == null) return false
         this.#locked = true
         try {
-            return await this.#goTo({ index, anchor: dir < 0 ? () => 1 : () => 0 })
+            return await this.#goToAdjacent(dir)
         } catch (e) {
             console.warn(e)
             return false
@@ -1234,7 +1275,12 @@ export class Paginator extends HTMLElement {
     async goTo(target) {
         if (this.#locked) return
         const resolved = await target
-        if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
+        if (this.#canGoToIndex(resolved.index)) {
+            const ok = await this.#goTo(resolved)
+            // 目录/书签显式跳转成功即解除「损坏」标记，允许后续再试。
+            if (ok) this.#broken.delete(resolved.index)
+            return ok
+        }
     }
     #scrollPrev(distance) {
         if (!this.#view) return true
@@ -1277,22 +1323,56 @@ export class Paginator extends HTMLElement {
         if (!Number.isInteger(this.#index)) return null
         for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir)
             // spine 里可能有解析失败的空项，跳过以免切章时 load() 抛异常。
-            if (this.sections[index] && this.sections[index].linear !== 'no') return index
+            if (this.sections[index] && this.sections[index].linear !== 'no'
+                && !this.#broken.has(index)) return index
         return null
+    }
+    // 依次尝试相邻章：spine 指向的文件缺失/损坏时 load() 会失败，只试一个会
+    // 让整本书卡在当页（例如封面后的扉页坏掉，首页就永远翻不过去）。
+    // 失败即跳过该章继续找，全部失败才返回 false 由调用方回弹。
+    async #goToAdjacent(dir) {
+        if (!Number.isInteger(this.#index)) return false
+        for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir) {
+            if (!this.sections[index] || this.sections[index].linear === 'no'
+                || this.#broken.has(index)) continue
+            let ok = false
+            try {
+                ok = await this.#goTo({
+                    index,
+                    anchor: dir < 0 ? () => 1 : () => 0,
+                })
+            } catch (e) {
+                console.warn(e)
+            }
+            if (ok) {
+                this.#broken.delete(index)
+                return true
+            }
+            this.#broken.add(index)
+        }
+        return false
     }
     async #turnPage(dir, distance) {
         if (this.#locked) return
         this.#locked = true
         try {
             const prev = dir === -1
+            const beforeIndex = this.#index
+            const beforePage = this.page
+            const beforeScroll = this.#container[this.scrollProp]
             const shouldGo = await (prev
                 ? this.#scrollPrev(distance) : this.#scrollNext(distance))
             if (shouldGo) {
-                const index = this.#adjacentIndex(dir)
-                if (index != null) await this.#goTo({
-                    index,
-                    anchor: prev ? () => 1 : () => 0,
-                })
+                // 相邻章可能损坏：交给 #goToAdjacent 逐个跳过。
+                await this.#goToAdjacent(dir)
+            } else if (!this.scrolled && !this.#touchState
+                && !(this.pages > 1)
+                && this.#adjacentIndex(dir) != null
+                && this.#index === beforeIndex
+                && this.page === beforePage
+                && Math.abs(this.#container[this.scrollProp] - beforeScroll) < 2) {
+                // 尺寸/分页数测量异常导致章内无法推进：有相邻章就切过去。
+                await this.#goToAdjacent(dir)
             }
             if (shouldGo || !this.hasAttribute('animated')) await wait(100)
         } finally {

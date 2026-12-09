@@ -4,6 +4,53 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>kele-audio reader</title>
+<script>
+// 低版本 WebView 兼容垫片。
+// foliate-js 在解析 OPF 元数据时用了 Object.groupBy / Map.groupBy（Chromium 117+），
+// 鸿蒙/HarmonyOS 等系统的 WebView 内核往往低于该版本，缺失时会直接抛错，
+// 表现为「书籍解析失败，文件可能已损坏」。这里在加载模块前补齐所需 API。
+;(function () {
+  const define = (target, name, value) => {
+    if (!target || target[name]) return
+    Object.defineProperty(target, name, { value, writable: true, configurable: true })
+  }
+  const group = (items, callback, into) => {
+    const list = Array.from(items || [])
+    for (let i = 0; i < list.length; i++) {
+      const key = callback(list[i], i)
+      const bucket = into.get(key)
+      if (bucket) bucket.push(list[i])
+      else into.set(key, [list[i]])
+    }
+    return into
+  }
+  if (!Object.groupBy) {
+    define(Object, 'groupBy', (items, callback) =>
+      Object.fromEntries(group(items, callback, new Map()).entries()))
+  }
+  if (!Map.groupBy) {
+    define(Map, 'groupBy', (items, callback) => group(items, callback, new Map()))
+  }
+  const at = function (n) {
+    const length = this.length >>> 0
+    let index = Math.trunc(Number(n)) || 0
+    if (index < 0) index += length
+    return index < 0 || index >= length ? undefined : this[index]
+  }
+  define(Array.prototype, 'at', at)
+  define(String.prototype, 'at', at)
+  define(Array.prototype, 'findLastIndex', function (callback, thisArg) {
+    for (let i = this.length - 1; i >= 0; i--) {
+      if (callback.call(thisArg, this[i], i, this)) return i
+    }
+    return -1
+  })
+  define(Array.prototype, 'findLast', function (callback, thisArg) {
+    const index = Array.prototype.findLastIndex.call(this, callback, thisArg)
+    return index < 0 ? undefined : this[index]
+  })
+})()
+</script>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
   body { background: #f7f1e7; --overlayer-highlight-opacity: .32; }
