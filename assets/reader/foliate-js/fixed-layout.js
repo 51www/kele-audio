@@ -62,12 +62,29 @@ export class FixedLayout extends HTMLElement {
         // 固定版式的正文在 iframe 里，手势冒泡不到宿主；这里补上左右滑动翻页，
         // 否则这类书（图片/漫画版式）只能从目录跳章，正文完全翻不动。
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), { passive: true })
+        this.addEventListener('touchmove', this.#onTouchMove.bind(this), { passive: false })
         this.addEventListener('touchend', this.#onTouchEnd.bind(this))
+        this.addEventListener('touchcancel', this.#onTouchCancel.bind(this))
     }
     #onTouchStart(e) {
         const touch = e.changedTouches?.[0]
         if (!touch) return
         this.#touch = { x: touch.screenX, y: touch.screenY }
+    }
+    // 横向拖动由这里接管：不 preventDefault 的话 WebView 可能把它当成滚动/平移，
+    // 手势会以 touchcancel 结束，touchend 根本收不到——表现就是「划好几次才翻页」。
+    // 只拦明显横向的拖动，纵向仍交给内容自己滚，点按也不受影响。
+    #onTouchMove(e) {
+        const state = this.#touch
+        const touch = e.changedTouches?.[0]
+        if (!state || !touch) return
+        const dx = touch.screenX - state.x
+        const dy = touch.screenY - state.y
+        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return
+        if (e.cancelable) e.preventDefault()
+    }
+    #onTouchCancel() {
+        this.#touch = null
     }
     #onTouchEnd(e) {
         const state = this.#touch
@@ -117,7 +134,10 @@ export class FixedLayout extends HTMLElement {
                 // iframe 内的触摸不会冒泡到宿主，必须在文档内单独监听。
                 doc?.addEventListener('touchstart',
                     this.#onTouchStart.bind(this), { passive: true })
+                doc?.addEventListener('touchmove',
+                    this.#onTouchMove.bind(this), { passive: false })
                 doc?.addEventListener('touchend', this.#onTouchEnd.bind(this))
+                doc?.addEventListener('touchcancel', this.#onTouchCancel.bind(this))
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({

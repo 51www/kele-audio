@@ -972,16 +972,21 @@ class _ReaderPageState extends State<ReaderPage>
               ),
             if (_loading)
               Positioned.fill(
-                child: ColoredBox(
-                  color: scheme.surface,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(strokeWidth: 2.4),
-                        SizedBox(height: tokens.spaceMd),
-                        Text('正在打开《${book.title}》…', style: tokens.bodyStyle),
-                      ],
+                // 遮罩同时吃掉触摸：平台视图在遮罩下面，不拦住的话用户的开场
+                // 滑动会落到还没打开完的正文上，等落点定位完成又被覆盖掉，
+                // 看起来就是「第一页怎么滑都不翻」。
+                child: AbsorbPointer(
+                  child: ColoredBox(
+                    color: scheme.surface,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CircularProgressIndicator(strokeWidth: 2.4),
+                          SizedBox(height: tokens.spaceMd),
+                          Text('正在打开《${book.title}》…', style: tokens.bodyStyle),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1276,6 +1281,7 @@ class _BridgeTtsPort implements TtsReaderPort {
     // TtsReaderUnavailableException 让上层暂停等待恢复；后者才是真空章。
     // 若统一返回空数组，上层会按空章逐章连跳并把断点爬到几十章之外。
     var everReady = false;
+    var emptyRetries = 0;
     while (DateTime.now().isBefore(deadline)) {
       if (await _bridge.isChapterReady(chapterIndex)) {
         everReady = true;
@@ -1285,8 +1291,10 @@ class _BridgeTtsPort implements TtsReaderPort {
           expectedChapter: chapterIndex,
         );
         if (list.isNotEmpty) return list;
-        // 抽取为空多为 renderer 正在分栏 / 换章过渡期 doc 还是旧章，短等后重试。
-        // 绝不用上一章的正文顶替，否则就是「翻到新章却念旧章」。
+        // 就绪却抽不到正文：封面/纯图片页本来就没有段落；分栏未完成的窗口
+        // 也只差这一小会。短暂重试几次即按空章返回，**绝不再 goToChapter**：
+        // 那会把正在翻页的用户反复拽回这一章（表现为「翻过去又自动弹回第一页」）。
+        if (++emptyRetries > 2) return const [];
         await Future<void>.delayed(const Duration(milliseconds: 160));
         continue;
       }
@@ -1300,6 +1308,14 @@ class _BridgeTtsPort implements TtsReaderPort {
     }
     // 章已就绪但始终抽不到正文：按空章处理，不朗读任何可能错章的文本。
     return const [];
+  }
+
+  @override
+  Future<List<String>?> readyParagraphs(int chapterIndex) async {
+    // 只读当前已就绪的章，不触发任何跳章/重排：后台预热绝不能动用户的翻页。
+    if (!await _bridge.isChapterReady(chapterIndex)) return null;
+    final list = await _bridge.extractParagraphs(expectedChapter: chapterIndex);
+    return list.isEmpty ? null : list;
   }
 
   @override

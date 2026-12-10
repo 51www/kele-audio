@@ -245,29 +245,34 @@ class View {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
         return new Promise(resolve => {
             this.#iframe.addEventListener('load', () => {
-                const doc = this.document
-                afterLoad?.(doc)
+                // 章节文档的回调（注入样式/派发 load 事件）一旦抛错，绝不能把
+                // resolve 吞掉——那会让 #locked 永远为真，整本书再也翻不动。
+                try {
+                    const doc = this.document
+                    afterLoad?.(doc)
 
-                // it needs to be visible for Firefox to get computed style
-                this.#iframe.style.display = 'block'
-                const { vertical, rtl } = getDirection(doc)
-                const background = getBackground(doc)
-                this.#iframe.style.display = 'none'
+                    // it needs to be visible for Firefox to get computed style
+                    this.#iframe.style.display = 'block'
+                    const { vertical, rtl } = getDirection(doc)
+                    const background = getBackground(doc)
+                    this.#iframe.style.display = 'none'
 
-                this.#vertical = vertical
-                this.#rtl = rtl
+                    this.#vertical = vertical
+                    this.#rtl = rtl
 
-                this.#contentRange.selectNodeContents(doc.body)
-                const layout = beforeRender?.({ vertical, rtl, background })
-                this.#iframe.style.display = 'block'
-                this.render(layout)
-                this.#observer.observe(doc.body)
+                    this.#contentRange.selectNodeContents(doc.body)
+                    const layout = beforeRender?.({ vertical, rtl, background })
+                    this.#iframe.style.display = 'block'
+                    this.render(layout)
+                    this.#observer.observe(doc.body)
 
-                // the resize observer above doesn't work in Firefox
-                // (see https://bugzilla.mozilla.org/show_bug.cgi?id=1832939)
-                // until the bug is fixed we can at least account for font load
-                doc.fonts.ready.then(() => this.expand())
-
+                    // the resize observer above doesn't work in Firefox
+                    // (see https://bugzilla.mozilla.org/show_bug.cgi?id=1832939)
+                    // until the bug is fixed we can at least account for font load
+                    doc.fonts.ready.then(() => this.expand()).catch(() => {})
+                } catch (e) {
+                    console.warn(e)
+                }
                 resolve()
             }, { once: true })
             this.#iframe.src = src
@@ -440,7 +445,13 @@ export class Paginator extends HTMLElement {
     #touchState
     #touchScrolled
     // load() 失败的章（spine 指向缺失/损坏文件）：翻页时跳过，避免卡死在同一页。
-    #broken = new Set()
+    // 值 = 记录时间戳。只冷却一小段时间，过期允许重试：一章因内存紧张等临时原因
+    // 加载失败时，不至于把前后整段都锁死到重启阅读页。
+    #broken = new Map()
+    // 切章加载期间的滑动方向：解锁后补做，不静默吞掉这次翻页。
+    #pendingTurn = 0
+    // 是否正在加载新章（旧页仍可见）。此时到达的补滑直接忽略，避免连跳两章。
+    #sectionLoading = false
     // 滚动模式起手信息：只有章末/章首再拖才切章。
     #scrollTouch
     #lastVisibleRange
@@ -695,17 +706,22 @@ export class Paginator extends HTMLElement {
                     `break-${x}: ${y ?? ''}column`))
         })
     }
+    // 新建一帧并接管渲染，但**不移除旧帧**：切章要先等新章在容器里排版完成，
+    // 再把旧帧摘掉。这样加载期间用户看到的仍是当前页——不闪白、不冻屏，
+    // 触摸事件也照常投递（旧帧在，容器始终有可命中的内容）。
     #createView() {
-        if (this.#view) {
-            this.#view.destroy()
-            this.#container.removeChild(this.#view.element)
-        }
-        this.#view = new View({
+        const old = this.#view
+        let view
+        view = new View({
             container: this,
-            onExpand: () => this.#scrollToAnchor(this.#anchor),
+            // 旧帧在卸载前的 ResizeObserver 仍可能回调，只认当前帧的锚点重置。
+            onExpand: () => {
+                if (this.#view === view) this.#scrollToAnchor(this.#anchor)
+            },
         })
-        this.#container.append(this.#view.element)
-        return this.#view
+        this.#view = view
+        this.#container.append(view.element)
+        return { view, old }
     }
     #beforeRender({ vertical, rtl, background }) {
         this.#vertical = vertical
@@ -866,7 +882,8 @@ export class Paginator extends HTMLElement {
                 samples: [{ x: touch.screenX, t: e.timeStamp }],
                 vx: 0, vy: 0,
                 origin: 0, size: 0, page: 0, lastPage: 0,
-                forward: 0, backward: 0, preloaded: 0, pinched: false,
+                forward: 0, backward: 0, preloaded: new Set(), pinched: false,
+                crossNext: false, crossPrev: false,
                 noView: true,
             }
             return
@@ -878,6 +895,18 @@ export class Paginator extends HTMLElement {
                 x: touch.screenX, y: touch.screenY,
                 atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
                 atStart: el.scrollTop <= 1,
+            }
+            return
+        }
+        if (this.#sectionLoading) {
+            // 新章正在加载、旧页还停在上一页：这次触摸只用来吃掉手势，
+            // 既不拖动也不落页码。否则它会拿着旧章的页号去算新章的吸附位置，
+            // 把刚切过来的章节甩到别的页上。
+            this.#touchState = {
+                x: touch.screenX, y: touch.screenY,
+                samples: [{ x: touch.screenX, t: e.timeStamp }],
+                pinched: false,
+                blocked: true,
             }
             return
         }
@@ -903,14 +932,27 @@ export class Paginator extends HTMLElement {
             // 章内翻整页；跨章时给 0.45 页宽用于触发切章，书首/书尾仍只回弹。
             forward: page < lastPage ? size : (crossNext ? size * 0.45 : 0),
             backward: page > 1 ? size : (crossPrev ? size * 0.45 : 0),
-            preloaded: 0,
+            crossNext,
+            crossPrev,
+            preloaded: new Set(),
             pinched: false,
+        }
+        // 短章（封面/扉页/目录、前言等只有 1~2 屏的章节）每次滑动都落到章界，
+        // 起手就把两侧相邻章一起预解码，缩短切章等待与「被锁住」的窗口。
+        if (pages <= 4) {
+            this.#preload(this.#touchState, 1)
+            this.#preload(this.#touchState, -1)
         }
     }
     #onTouchMove(e) {
         if (this.scrolled) return this.#scrollTouchMove(e)
         const state = this.#touchState
         if (!state) return
+        if (state.blocked) {
+            // 新章加载中：只吃掉手势，避免浏览器把这次滑动当点按/滚动。
+            if (e.cancelable) e.preventDefault()
+            return
+        }
         if (state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
         if (state.pinched) return
@@ -963,6 +1005,11 @@ export class Paginator extends HTMLElement {
             this.#setEdge(0)
             return
         }
+        if (state.blocked) {
+            // 新章加载中的手势：不落页码，交给那次切章决定位置。
+            this.#setEdge(0)
+            return
+        }
         if (state.noView) {
             // 没有可显示内容（首章加载失败）：按主滑动方向切到最近的可用章。
             const dx = state.x - state.startX
@@ -983,7 +1030,10 @@ export class Paginator extends HTMLElement {
         const flingV = gestureVelocity(state.samples) * sign
 
         // 判定：拖过 18% 页宽，或速度 ≥ 420px/s 且确有位移，才算翻过去。
-        const byDistance = Math.abs(moved) >= size * 0.18
+        // 章界可拖动量被压到 0.45 页，慢速拖动很容易被判回弹，看起来像「翻不过去」，
+        // 因此朝相邻章方向时把距离阈值放宽到 10%。
+        const cross = moved > 0 ? state.crossNext : state.crossPrev
+        const byDistance = Math.abs(moved) >= size * (cross ? 0.10 : 0.18)
         const byVelocity = Math.abs(flingV) >= 0.42 && Math.abs(moved) >= 8
         let step = 0
         if (byDistance || byVelocity) {
@@ -1005,7 +1055,7 @@ export class Paginator extends HTMLElement {
         const state = this.#touchState
         this.#touchState = null
         this.#setEdge(0)
-        if (state && !state.noView) this.#settleDrag(state, 0)
+        if (state && !state.noView && !state.blocked) this.#settleDrag(state, 0)
     }
     // 手指位移 1:1 映射到页面位移；只在章首/章尾把溢出部分压成橡皮筋。
     #dragTo(dx, dy) {
@@ -1032,11 +1082,11 @@ export class Paginator extends HTMLElement {
         else if (advance < 0 && state.page <= 1) this.#preload(state, -1)
     }
     #preload(state, dir) {
-        if (state.preloaded === dir) return
+        if (!state.preloaded || state.preloaded.has(dir)) return
         if (!this.sections?.length) return
         const index = this.#adjacentIndex(dir)
         if (index == null) return
-        state.preloaded = dir
+        state.preloaded.add(dir)
         // 预加载失败不影响正式切章，也不能留下未处理的 Promise rejection。
         try {
             Promise.resolve(this.sections[index].load?.()).catch(() => {})
@@ -1045,6 +1095,8 @@ export class Paginator extends HTMLElement {
     // 松手吸附：step=0 回弹到原位；越到章界则直接切相邻章（不滑出空白页）。
     async #settleDrag(state, step) {
         if (!this.#view || !this.sections?.length) return
+        // 新章正在加载：页号还是旧章的，任何吸附都算错位，直接交给这次切章。
+        if (this.#sectionLoading) return
         const { size, pages } = this
         const sign = this.#rtl ? -1 : 1
         // 切章被占用或失败时回弹到原位，避免停在拖出的偏移上「翻不动」。
@@ -1075,18 +1127,68 @@ export class Paginator extends HTMLElement {
             && this.#adjacentIndex(step > 0 ? 1 : -1) != null) {
             await this.#turnSection(step > 0 ? 1 : -1)
         }
+        // 吸附期间被挡下的跨章方向，等这里彻底结束再补做。
+        this.#flushPending()
     }
     async #turnSection(dir) {
-        if (this.#locked) return false
+        if (!this.#view || !this.sections?.length) return false
+        if (this.#locked) {
+            // 正卡在加载/动画里：本次滑动多半是「以为没反应」的补滑。
+            // 切章加载期间直接忽略（旧页仍在显示，上一次翻页照样会完成）；
+            // 只有被章内翻页动画挡住时才排队，保证快速连滑不丢页。
+            if (!this.#sectionLoading) this.#pendingTurn = dir
+            return false
+        }
         this.#locked = true
         try {
-            return await this.#goToAdjacent(dir)
+            return await this.#switchSection(dir)
         } catch (e) {
             console.warn(e)
             return false
         } finally {
             this.#locked = false
+            this.#flushPending()
         }
+    }
+    // 跨章切换统一入口：旧页一直保留到新章渲染完成（见 #display），这里只在
+    // 切换成功后做一次很短的淡入。不用 View Transitions——它会把整页换成顶层
+    // 快照并一直等到回调结束，加载期间所有触摸都落在快照上、手势彻底收不到，
+    // 首次打开（解压/解码最慢）时就会出现「滑好几次才翻过去」。
+    async #switchSection(dir) {
+        this.#sectionLoading = true
+        try {
+            const ok = await this.#goToAdjacent(dir)
+            if (ok) this.#animateSwap(dir)
+            return ok
+        } finally {
+            this.#sectionLoading = false
+        }
+    }
+    // 加载期间被挡下的跨章翻页：解锁后补做一次（连续快滑不会白滑）。
+    // 仍有别的操作持锁时先留着，等那次操作结束时再补，避免两个切章并发。
+    #flushPending() {
+        const dir = this.#pendingTurn
+        if (!dir || this.#locked) return
+        this.#pendingTurn = 0
+        Promise.resolve().then(() => this.#turnSection(dir))
+    }
+    // 跨章切换的进场动画：新章已排版好并换上来后，做一次很短的滑入 + 淡入。
+    // 只用 WAAPI，不依赖 View Transitions（后者加载期间会挡住所有触摸）。
+    #animateSwap(dir) {
+        if (document.hidden) return
+        const element = this.#container
+        if (!element?.animate) return
+        try {
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        } catch (e) { /* ignore */ }
+        // 滚动/竖排模式不做水平位移，只淡入，避免与原生滚动抢视觉。
+        const shift = this.scrolled || this.#vertical ? 0 : -dir * 12
+        try {
+            element.animate([
+                { opacity: 0.25, transform: `translateX(${shift}%)` },
+                { opacity: 1, transform: 'translateX(0)' },
+            ], { duration: 180, easing: 'cubic-bezier(.22,.61,.36,1)' })
+        } catch (e) { /* 老内核不支持 WAAPI 时保持硬切 */ }
     }
     // 接缝阴影：前进方向露出下一页边缘的极轻投影，位移越大越明显。
     #setEdge(delta, size = this.size) {
@@ -1244,7 +1346,7 @@ export class Paginator extends HTMLElement {
         this.#index = index
         const hasFocus = this.#view?.document?.hasFocus()
         if (src) {
-            const view = this.#createView()
+            const { view, old } = this.#createView()
             const afterLoad = doc => {
                 if (doc.head) {
                     const $styleBefore = doc.createElement('style')
@@ -1256,14 +1358,26 @@ export class Paginator extends HTMLElement {
                 onLoad?.({ doc, index })
             }
             const beforeRender = this.#beforeRender.bind(this)
-            await view.load(src, afterLoad, beforeRender)
+            try {
+                await view.load(src, afterLoad, beforeRender)
+            } catch (e) {
+                // 新章装载失败：撤掉这一帧回到旧页，绝不能留下两个帧或空白页。
+                try { view.destroy() } catch (x) { /* ignore */ }
+                try { this.#container.removeChild(view.element) } catch (x) { /* ignore */ }
+                if (this.#view === view) this.#view = old ?? null
+                throw e
+            }
+            // 新章已排版完成，这时才摘掉旧帧：切换过程中始终有一页可见。
+            if (old && old !== view) {
+                try { old.destroy() } catch (e) { /* ignore */ }
+                try { this.#container.removeChild(old.element) } catch (e) { /* ignore */ }
+            }
             this.dispatchEvent(new CustomEvent('create-overlayer', {
                 detail: {
                     doc: view.document, index,
                     attach: overlayer => view.overlayer = overlayer,
                 },
             }))
-            this.#view = view
         }
         await this.scrollToAnchor((typeof anchor === 'function'
             ? anchor(this.#view.document) : anchor) ?? 0, select)
@@ -1351,8 +1465,19 @@ export class Paginator extends HTMLElement {
         for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir)
             // spine 里可能有解析失败的空项，跳过以免切章时 load() 抛异常。
             if (this.sections[index] && this.sections[index].linear !== 'no'
-                && !this.#broken.has(index)) return index
+                && !this.#isBroken(index)) return index
         return null
+    }
+    // 坏章只冷却一段时间：解压/解析失败常常是临时的（内存紧张、blob 未就绪），
+    // 过期后允许重试，避免一章坏掉就把前后整段都锁死到重启阅读页。
+    #isBroken(index) {
+        const at = this.#broken.get(index)
+        if (at == null) return false
+        if (Date.now() - at > 20000) {
+            this.#broken.delete(index)
+            return false
+        }
+        return true
     }
     // 依次尝试相邻章：spine 指向的文件缺失/损坏时 load() 会失败，只试一个会
     // 让整本书卡在当页（例如封面后的扉页坏掉，首页就永远翻不过去）。
@@ -1361,7 +1486,7 @@ export class Paginator extends HTMLElement {
         if (!Number.isInteger(this.#index)) return false
         for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir) {
             if (!this.sections[index] || this.sections[index].linear === 'no'
-                || this.#broken.has(index)) continue
+                || this.#isBroken(index)) continue
             let ok = false
             try {
                 ok = await this.#goTo({
@@ -1375,12 +1500,16 @@ export class Paginator extends HTMLElement {
                 this.#broken.delete(index)
                 return true
             }
-            this.#broken.add(index)
+            this.#broken.set(index, Date.now())
         }
         return false
     }
     async #turnPage(dir, distance) {
-        if (this.#locked) return
+        if (this.#locked) {
+            // 切章加载期间不排队：旧页还在显示，这次多半是对上一次的重复操作。
+            if (!this.#sectionLoading) this.#pendingTurn = dir
+            return
+        }
         this.#locked = true
         try {
             const prev = dir === -1
@@ -1391,7 +1520,7 @@ export class Paginator extends HTMLElement {
                 ? this.#scrollPrev(distance) : this.#scrollNext(distance))
             if (shouldGo) {
                 // 相邻章可能损坏：交给 #goToAdjacent 逐个跳过。
-                await this.#goToAdjacent(dir)
+                await this.#switchSection(dir)
             } else if (!this.scrolled && !this.#touchState
                 && !(this.pages > 1)
                 && this.#adjacentIndex(dir) != null
@@ -1399,12 +1528,13 @@ export class Paginator extends HTMLElement {
                 && this.page === beforePage
                 && Math.abs(this.#container[this.scrollProp] - beforeScroll) < 2) {
                 // 尺寸/分页数测量异常导致章内无法推进：有相邻章就切过去。
-                await this.#goToAdjacent(dir)
+                await this.#switchSection(dir)
             }
             if (shouldGo || !this.hasAttribute('animated')) await wait(100)
         } finally {
             // 跨章加载异常也必须解锁，否则整本书再也翻不动。
             this.#locked = false
+            this.#flushPending()
         }
     }
     prev(distance) {
