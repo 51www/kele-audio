@@ -21,6 +21,7 @@ import '../../core/domain/album.dart';
 import '../../core/domain/reader_book.dart';
 import '../../core/services/player/player_service.dart';
 import '../../core/services/reader/book_store.dart';
+import '../../core/services/reader/local_document_source.dart';
 import '../../core/services/reader/mobi_importer.dart';
 import '../../core/services/reader/pdf_quality.dart';
 import '../../core/services/reader/reader_import_service.dart';
@@ -51,6 +52,9 @@ class ShelfPage extends StatefulWidget {
 
 /// MOBI 容器家族的扩展名（AZW 与 MOBI 同为 PalmDB；AZW3 / KF8 是另一种容器）。
 const Set<String> _mobiExtensions = {'mobi', 'azw'};
+
+/// 本地文档导入支持的类型；授权回落时沿用同一组过滤条件。
+const List<String> _documentExtensions = ['txt', 'epub', 'pdf', 'mobi', 'azw'];
 
 enum _SortMode { recent, collected, title }
 
@@ -377,11 +381,11 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   Future<void> _importLocalFile() async {
-    // 原生端不把整份文件读进内存（PDF 可能是 100MB 级），走路径读取；
+    // 原生端走路径 + 缓冲流读取（授权受阻时由读取层回落到选择器授权）；
     // Web 端 file_picker 只有 bytes，仍保留 withData。
     final result = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['txt', 'epub', 'pdf', 'mobi', 'azw'],
+      allowedExtensions: _documentExtensions,
       withData: kIsWeb,
     );
     final file = result?.files.isEmpty == false ? result!.files.first : null;
@@ -403,17 +407,27 @@ class _ShelfPageState extends State<ShelfPage> {
       return;
     }
 
-    Uint8List? bytes = file.bytes;
-    if (bytes == null) {
-      try {
-        bytes = await file.xFile.readAsBytes();
-      } catch (_) {
-        if (mounted) _toast('无法读取文件内容，请重试');
-        return;
-      }
-    }
-    if (bytes.isEmpty) {
-      if (mounted) _toast('文件为空');
+    final Uint8List bytes;
+    try {
+      // 鸿蒙 4.2 / Android：传统 File API + 缓冲流读取；路径被沙箱或
+      // 权限挡住时由读取层重新拉起文件选择器授权后按 URI 流式读取。
+      bytes = await readLocalDocumentBytes(
+        file,
+        allowedExtensions: _documentExtensions,
+        maxBytes: isMobi ? MobiImporter.maxFileBytes : null,
+        onAuthorizationRequired: () {
+          if (mounted) _toast('该文件需要授权才能读取，请重新选择并允许访问');
+        },
+      );
+    } on LocalDocumentException catch (e) {
+      if (!mounted) return;
+      _toast(
+        e.kind == LocalDocumentError.cancelled ? '已取消导入' : '导入失败：${e.message}',
+      );
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      _toast('导入失败：$e');
       return;
     }
 
@@ -444,8 +458,7 @@ class _ShelfPageState extends State<ShelfPage> {
 
   /// PDF 导入：进度/取消 → 质量提示 → 落盘（M10.1）。
   Future<void> _importPdf(PlatformFile file) async {
-    final path = file.path;
-    if (kIsWeb || path == null) {
+    if (kIsWeb) {
       await _showPdfNotice(
         title: '当前平台不支持 PDF 导入',
         message: 'PDF 文字层解析依赖本机原生库，请在 Android 客户端导入。',
@@ -462,6 +475,37 @@ class _ShelfPageState extends State<ShelfPage> {
       return;
     }
 
+    // PDF 原生库需要本机可读路径：路径可读时直接用；被鸿蒙沙箱/权限挡住
+    // 时让用户重新授权，并把授权 URI 的内容流式拷进应用缓存再解析。
+    final LocalDocumentPath documentPath;
+    try {
+      documentPath = await ensureLocalDocumentPath(
+        file,
+        allowedExtensions: _documentExtensions,
+        maxBytes: PdfLimits.maxFileBytes,
+        onAuthorizationRequired: () {
+          if (mounted) _toast('该文件需要授权才能读取，请重新选择并允许访问');
+        },
+      );
+    } on LocalDocumentException catch (e) {
+      if (!mounted) return;
+      _toast(
+        e.kind == LocalDocumentError.cancelled ? '已取消导入' : '导入失败：${e.message}',
+      );
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      _toast('导入失败：$e');
+      return;
+    }
+    try {
+      await _runPdfImport(file, path: documentPath.path);
+    } finally {
+      await releaseLocalDocumentPath(documentPath);
+    }
+  }
+
+  Future<void> _runPdfImport(PlatformFile file, {required String path}) async {
     final service = context.read<ReaderImportService>();
     var cancelled = false;
     var progressOpen = true;

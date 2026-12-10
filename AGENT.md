@@ -18,6 +18,14 @@
 | `docs/reader-design.md` | M9 技术设计：目录结构、数据模型、导入管线、WebView 桥协议、TTS 引擎 | 实现 M9 各阶段时对照读 |
 | `docs/reader-milestones.md` | M9 里程碑：M9.0~M9.4 任务分解、准出条件、进度表 | M9 开发推进时按阶段更新 |
 
+## 兼容性优先级（硬性准则）
+
+所有功能与优化改动，**以在 OPPO 系统（ColorOS）及大多数 Android 系统上稳定运行为首要原则；鸿蒙（HarmonyOS 4.2，APK 兼容层）适配为次要原则**。
+
+- **取舍**：两者实现方式冲突时，选在 OPPO / 主流 Android 上更稳的方案；鸿蒙只做兼容兜底（权限失败回落、路径不可读时重新授权、WebView 内核降级等），不得为鸿蒙引入影响 Android 的分支、额外权限或额外弹窗。
+- **验证顺序**：先按 Android（优先 OPPO 真机）走查通过，再做鸿蒙 4.2 兼容确认；未在 Android 验证的改动，不因「鸿蒙可用」而放行。
+- **性能与内存**：新增的读取/解析链路不得抬高 Android 侧峰值内存或增加启动开销；大文件（PDF / EPUB）按「峰值 ≈ 1 份文件大小」设计，禁止分块累积后再整体拷贝。
+
 ## 技术决策（已定，勿改）
 
 技术栈与 abts 项目对齐（实战验证过的听书场景选型）：
@@ -55,7 +63,7 @@
 ## 环境
 
 - Flutter 3.38.x（Dart 3.10+）、JDK 17、Android SDK；构建：`flutter build apk --release`（项目为单包名 `com.kele.audio`，debug/profile 用 dev-key 调试 keystore 签名，release 用正式 key.properties）
-- 平台范围：**仅 Android**（API 26+），iOS/Windows 不做。
+- 平台范围：**仅 Android**（API 26+），iOS/Windows 不做；鸿蒙 HarmonyOS 4.2 通过 APK 兼容层运行，属次要适配目标（见「兼容性优先级」）。
 
 ## 5. 常用服务与工具路径
 
