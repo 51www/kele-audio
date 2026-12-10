@@ -453,7 +453,10 @@ export class View extends HTMLElement {
     async goTo(target) {
         const resolved = this.resolveNavigation(target)
         try {
-            await this.renderer.goTo(resolved)
+            // 目标章加载失败时 renderer 返回 false：此时既不能推进历史，
+            // 也要把失败告诉调用方（阅读页据此退到邻近可读章节）。
+            const ok = await this.renderer.goTo(resolved)
+            if (ok === false) return
             this.history.pushState(target)
             return resolved
         } catch(e) {
@@ -463,8 +466,10 @@ export class View extends HTMLElement {
     }
     async goToFraction(frac) {
         const [index, anchor] = this.#sectionProgress.getSection(frac)
-        await this.renderer.goTo({ index, anchor })
+        const ok = await this.renderer.goTo({ index, anchor })
+        if (ok === false) return false
         this.history.pushState({ fraction: frac })
+        return true
     }
     async select(target) {
         try {

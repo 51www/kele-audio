@@ -43,6 +43,7 @@ export class FixedLayout extends HTMLElement {
     #center
     #side
     #zoom
+    #touch
     constructor() {
         super()
 
@@ -58,6 +59,28 @@ export class FixedLayout extends HTMLElement {
         }`)
 
         this.#observer.observe(this)
+        // 固定版式的正文在 iframe 里，手势冒泡不到宿主；这里补上左右滑动翻页，
+        // 否则这类书（图片/漫画版式）只能从目录跳章，正文完全翻不动。
+        this.addEventListener('touchstart', this.#onTouchStart.bind(this), { passive: true })
+        this.addEventListener('touchend', this.#onTouchEnd.bind(this))
+    }
+    #onTouchStart(e) {
+        const touch = e.changedTouches?.[0]
+        if (!touch) return
+        this.#touch = { x: touch.screenX, y: touch.screenY }
+    }
+    #onTouchEnd(e) {
+        const state = this.#touch
+        this.#touch = null
+        const touch = e.changedTouches?.[0]
+        if (!state || !touch) return
+        const dx = touch.screenX - state.x
+        const dy = touch.screenY - state.y
+        // 横向滑动且够长才算翻页，纵向滑动留给滚动/点按。
+        if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return
+        // LTR：从右往左滑是下一页；RTL 相反。
+        const forward = (dx < 0) !== this.rtl
+        Promise.resolve(forward ? this.next() : this.prev()).catch(() => {})
     }
     attributeChangedCallback(name, _, value) {
         switch (name) {
@@ -87,14 +110,18 @@ export class FixedLayout extends HTMLElement {
         iframe.setAttribute('scrolling', 'no')
         iframe.setAttribute('part', 'filter')
         this.#root.append(element)
-        if (!src) return { blank: true, element, iframe }
+        if (!src) return { blank: true, element, iframe, index }
         return new Promise(resolve => {
             iframe.addEventListener('load', () => {
                 const doc = iframe.contentDocument
+                // iframe 内的触摸不会冒泡到宿主，必须在文档内单独监听。
+                doc?.addEventListener('touchstart',
+                    this.#onTouchStart.bind(this), { passive: true })
+                doc?.addEventListener('touchend', this.#onTouchEnd.bind(this))
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({
-                    element, iframe,
+                    element, iframe, index,
                     width: parseFloat(width),
                     height: parseFloat(height),
                     onZoom,
@@ -249,6 +276,13 @@ export class FixedLayout extends HTMLElement {
             ? spread.left ?? spread.right : spread.right ?? spread.left)
         return this.book.sections.indexOf(section)
     }
+    // 固定版式每屏是一页（或一组左右页），页码直接用 spread 序号。
+    get page() {
+        return this.#index + 1
+    }
+    get pages() {
+        return this.#spreads?.length || 0
+    }
     #reportLocation(reason) {
         this.dispatchEvent(new CustomEvent('relocate', { detail:
             { reason, range: null, index: this.index, fraction: 0, size: 1 } }))
@@ -299,17 +333,35 @@ export class FixedLayout extends HTMLElement {
     }
     async next() {
         const s = this.rtl ? this.#goLeft() : this.#goRight()
-        if (!s) return this.goToSpread(this.#index + 1, this.rtl ? 'right' : 'left', 'page')
+        if (!s) return this.#step(1)
     }
     async prev() {
         const s = this.rtl ? this.#goRight() : this.#goLeft()
-        if (!s) return this.goToSpread(this.#index - 1, this.rtl ? 'left' : 'right', 'page')
+        if (!s) return this.#step(-1)
+    }
+    // 相邻页可能缺失/损坏（load 抛错）：逐张尝试，跳过坏页而不是卡在原页。
+    async #step(dir) {
+        const side = dir > 0
+            ? (this.rtl ? 'right' : 'left')
+            : (this.rtl ? 'left' : 'right')
+        const from = this.#index
+        for (let index = from + dir;
+            index >= 0 && index <= this.#spreads.length - 1; index += dir) {
+            try {
+                await this.goToSpread(index, side, 'page')
+                return
+            } catch (e) {
+                console.warn(e)
+            }
+        }
     }
     getContents() {
-        return Array.from(this.#root.querySelectorAll('iframe'), frame => ({
-            doc: frame.contentDocument,
-            // TODO: index, overlayer
-        }))
+        const contents = []
+        for (const frame of [this.#left, this.#right, this.#center]) {
+            if (!frame?.iframe) continue
+            contents.push({ doc: frame.iframe.contentDocument, index: frame.index })
+        }
+        return contents
     }
     destroy() {
         this.#observer.unobserve(this)

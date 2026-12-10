@@ -855,7 +855,22 @@ export class Paginator extends HTMLElement {
     #onTouchStart(e) {
         const touch = e.changedTouches?.[0]
         if (!touch || this.#touchState) return
-        if (!this.#view || !this.sections?.length) return
+        if (!this.sections?.length) return
+        if (!this.#view) {
+            // 首次打开时目标章（常见为封面）就加载失败：此时没有任何内容可拖，
+            // 但松手时仍要按滑动方向去找可读的相邻章，否则整本书只能从目录跳。
+            this.#touchState = {
+                x: touch.screenX, y: touch.screenY,
+                startX: touch.screenX, startY: touch.screenY,
+                t: e.timeStamp,
+                samples: [{ x: touch.screenX, t: e.timeStamp }],
+                vx: 0, vy: 0,
+                origin: 0, size: 0, page: 0, lastPage: 0,
+                forward: 0, backward: 0, preloaded: 0, pinched: false,
+                noView: true,
+            }
+            return
+        }
         if (this.scrolled) {
             // 滚动模式靠原生滚动，只有「章末继续向上 / 章首继续向下」才切章。
             const el = this.#container
@@ -918,6 +933,7 @@ export class Paginator extends HTMLElement {
         state.samples.push({ x, t: e.timeStamp })
         while (state.samples.length > 6 && state.samples[0].t < e.timeStamp - 260)
             state.samples.shift()
+        if (state.noView) return
         this.#touchScrolled = true
         this.#dragTo(dx, dy)
     }
@@ -945,6 +961,17 @@ export class Paginator extends HTMLElement {
         this.#touchState = null
         if (!state || state.pinched) {
             this.#setEdge(0)
+            return
+        }
+        if (state.noView) {
+            // 没有可显示内容（首章加载失败）：按主滑动方向切到最近的可用章。
+            const dx = state.x - state.startX
+            const dy = state.y - state.startY
+            const dist = Math.abs(dx) >= Math.abs(dy) ? dx : dy
+            if (Math.abs(dist) >= 40) {
+                if (dist < 0) this.next()
+                else this.prev()
+            }
             return
         }
         if (this.scrolled) return
@@ -978,7 +1005,7 @@ export class Paginator extends HTMLElement {
         const state = this.#touchState
         this.#touchState = null
         this.#setEdge(0)
-        if (state) this.#settleDrag(state, 0)
+        if (state && !state.noView) this.#settleDrag(state, 0)
     }
     // 手指位移 1:1 映射到页面位移；只在章首/章尾把溢出部分压成橡皮筋。
     #dragTo(dx, dy) {

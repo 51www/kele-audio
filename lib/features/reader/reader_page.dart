@@ -930,7 +930,7 @@ class _ReaderPageState extends State<ReaderPage>
                 initialUrlRequest: URLRequest(
                   url: WebUri(
                     'https://$_assetDomain/assets/flutter_assets/assets/reader/index.html'
-                    '?rv=2018',
+                    '?rv=2019',
                   ),
                 ),
                 initialSettings: InAppWebViewSettings(

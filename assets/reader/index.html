@@ -308,6 +308,13 @@ function estimatePage() {
   try {
     if (lastStyle && lastStyle.mode === 'scrolled') return null
     const r = view.renderer
+    // 固定版式：一屏就是一页，渲染器直接给出屏序号与总屏数，不需要折算。
+    if (view.isFixedLayout) {
+      const fixedPage = Number(r && r.page)
+      const fixedCount = Number(r && r.pages)
+      if (!(fixedPage > 0) || !(fixedCount > 0)) return null
+      return { page: Math.min(fixedPage, fixedCount), pageCount: fixedCount }
+    }
     const page = Number(r && r.page)
     const pages = Number(r && r.pages)
     if (!Number.isFinite(page) || !Number.isFinite(pages) || pages <= 0) return null
@@ -487,6 +494,33 @@ hr { border-color: var(--reader-line) !important; }
   stylePageFeet()
 }
 
+// 落到「能读的章节」：目标章缺失/损坏时 foliate 会保持当前页（首次打开则
+// 连内容都没有），此时手势、页码全部失效，用户只能从目录跳走。这里按
+// 「目标 → 向后 → 向前」的顺序找第一份真正渲染出来的章节作为落点。
+async function landOn(index) {
+  const secs = view.book?.sections || []
+  const want = Math.max(0, Math.min(secs.length - 1, Number(index) || 0))
+  const order = []
+  for (let i = want; i < secs.length; i++) order.push(i)
+  for (let i = want - 1; i >= 0; i--) order.push(i)
+  // 固定版式：一屏可能同时显示左右两页，命中任一页号即算落地。
+  if (view.isFixedLayout) {
+    const shown = () => (view.renderer?.getContents?.() || [])
+    for (const i of order) {
+      try { await view.goTo(i) } catch (e) { /* 该页读不出来，继续找 */ }
+      if (shown().some(c => Number(c.index) === i)) return i
+    }
+    // 兜底：渲染器不提供章号时，能渲染出内容就算成功。
+    return currentContents() ? want : -1
+  }
+  for (const i of order) {
+    try { await view.goTo(i) } catch (e) { /* 该章读不出来，继续找 */ }
+    const c = currentContents()
+    if (c && Number(c.index) === i) return i
+  }
+  return -1
+}
+
 async function gotoPending() {
   if (!pendingLocate) return
   const target = pendingLocate
@@ -494,17 +528,18 @@ async function gotoPending() {
   const index = Number(target.chapterIndex || 0)
   const frac = Number(target.fraction || 0)
   if (target.cfi) {
-    await view.goTo(target.cfi)
+    if (!(await view.goTo(target.cfi))) await landOn(index)
     return
   }
   if (frac > 0) {
     const list = view.getSectionFractions?.() || []
     const start = list[index] ?? 0
     const end = list[index + 1] ?? 1
-    await view.goToFraction(start + (end - start) * frac)
+    if (!(await view.goToFraction(start + (end - start) * frac)))
+      await landOn(index)
     return
   }
-  await view.goTo(index)
+  await landOn(index)
 }
 
 // ---- Dart -> JS API ----------------------------------------------------
@@ -565,7 +600,7 @@ window.reader = {
       const file = new File([bytes], name || 'book.epub', { type: 'application/epub+zip' })
       await view.open(file)
       applyStyle()
-      await view.goTo(0)
+      await landOn(0)
       const meta = view.book?.metadata || {}
       const sectionCount = view.book?.sections?.length || 0
       post('onBookMeta', {
@@ -576,7 +611,10 @@ window.reader = {
       this.requestToc()
       // 有续读目标就直接落到目标位置，避免先跳 0 再跳目标、覆盖阅读进度。
       if (pendingLocate) await gotoPending()
-      else await view.goTo(0)
+      else await landOn(0)
+      // 一章都渲染不出来（整本缺失/全损坏）：交给 Dart 显示失败原因，
+      // 否则会停在一张既没内容也翻不动的白页上。
+      if (!currentContents()) throw new Error('no readable section')
       status.textContent = 'reader: book loaded'
       post('onLoadComplete', { chapterCount: sectionCount })
       return true
@@ -626,7 +664,7 @@ window.reader = {
     if (navBusy === target) return true
     navBusy = target
     try {
-      await view.goTo(target)
+      await landOn(target)
     } finally {
       if (navBusy === target) navBusy = -1
     }
