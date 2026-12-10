@@ -22,6 +22,10 @@ abstract class TtsReaderPort {
   /// 确保指定章节已渲染并提取正文段落（纯文本）。
   Future<List<String>> paragraphsOf(int chapterIndex);
 
+  /// 只读「已经就绪」的章节正文，未就绪返回 null；实现**不得触发章节导航**。
+  /// 供后台预热使用：预热是锦上添花，绝不能把用户正在读/正在翻的那一页拽走。
+  Future<List<String>?> readyParagraphs(int chapterIndex) async => null;
+
   /// 高亮指定段落；给定 [startChar]/[endChar] 时只高亮段内这一区间（一两句）。
   /// [scroll] 为 true 时同时滚动到该段。
   Future<void> highlight(
@@ -1073,7 +1077,10 @@ class TtsSession extends ChangeNotifier {
         paragraph: await port.visibleParagraphStrict() ?? 0,
         charIndex: 0,
       );
-      final paragraphs = await port.paragraphsOf(chapter);
+      // 只读已就绪的当前章：预热绝不能为取正文触发跳章，否则会把正在
+      // 翻页的用户反复拽回原章（首次打开封面页时尤其明显）。
+      final paragraphs = await port.readyParagraphs(chapter);
+      if (paragraphs == null || paragraphs.isEmpty) return;
       if (anchor.paragraph < 0 || anchor.paragraph >= paragraphs.length) return;
       final splitter = _splitterForCurrentEngine();
       final segments = splitter.split(paragraphs[anchor.paragraph]);
