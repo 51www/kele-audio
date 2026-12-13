@@ -114,9 +114,9 @@ kele-audio 是一款**免登录、无广告、专注收听**的第三方听书�
 
 | | | |
 |:---:|:---:|:---:|
-| <img src="docs/shortscreen/v146-discover-audio.png" width="230" alt="发现页·听书"/> | <img src="docs/shortscreen/v146-discover-podcast.png" width="230" alt="发现页·播客"/> | <img src="docs/shortscreen/v146-player.png" width="230" alt="播放页"/> |
+| <img src="docs/shortscreen/v147-discover-audio.png" width="230" alt="发现页·听书"/> | <img src="docs/shortscreen/v147-discover-podcast.png" width="230" alt="发现页·播客"/> | <img src="docs/shortscreen/v147-player.png" width="230" alt="播放页"/> |
 | **发现·听书**：按类型浏览有声书、相声曲艺、讲书、音乐等内容 | **发现·播客**：同一套骨架切到苹果播客，五频道 × 中英双区榜单与搜索 | **播放**：封面扉页、进度与传输同处一块玻璃面板，睡眠定时与倍速沉底 |
-| <img src="docs/shortscreen/v146-shelf.png" width="230" alt="书架页"/> | <img src="docs/shortscreen/v146-stats.png" width="230" alt="听书统计页"/> | <img src="docs/shortscreen/v147-profile.png" width="230" alt="我的页"/> |
+| <img src="docs/shortscreen/v147-shelf.png" width="230" alt="书架页"/> | <img src="docs/shortscreen/v147-stats.png" width="230" alt="听书统计页"/> | <img src="docs/shortscreen/v147-profile.png" width="230" alt="我的页"/> |
 | **书架**：在听与收藏列表，自动记录最近收听进度 | **听书统计**：收听趋势置顶，周/月切换，阅读时长与听完专辑分离统计（数据只存本机） | **我的**：今日 / 本周 / 累计三张卡，加离线缓存、我的划线、离线词库、统计、设置五个入口 |
 
 ## 技术
