@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/layout.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/glass_panel.dart';
 import '../../core/api/subtitle_source.dart';
@@ -56,7 +57,12 @@ class _PlayerPageState extends State<PlayerPage> {
             coverUrl: album?.coverUrl,
             showArtwork: player.hasSession && !showTranscript,
           ),
-          SafeArea(
+          // 宽屏下把播放器主体收窄居中，避免进度条/工具栏被拉成通栏。
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: sideInsetFor(MediaQuery.sizeOf(context).width, 680),
+            ),
+            child: SafeArea(
             child: Column(
               children: [
                 // ── 顶部极简栏：收起 + 章节进度（无标题栏，注意力留给封面） ──
@@ -128,6 +134,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                 ),
               ],
+            ),
             ),
           ),
         ],

@@ -18,7 +18,12 @@ ShelfOrigin? shelfOriginOf(ReaderBookSource source) =>
     source.isLocalImport ? ShelfOrigin.localBook : null;
 
 /// 书架网格列数：参考图为三列等宽栅格，固定 3 列。
-int shelfGridColumns(double width) => 3;
+int shelfGridColumns(double width) {
+  // 手机 3 列；宽屏放大到 4 / 6 列，避免 PC 上单卡过大。
+  if (width >= 1000) return 6;
+  if (width >= 760) return 4;
+  return 3;
+}
 
 /// 合并后的书架空态文案（纯值对象，便于单测）。
 class ShelfEmptySpec {

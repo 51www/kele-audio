@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/di.dart';
+import '../../app/layout.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../core/api/discover_source.dart';
@@ -193,6 +194,10 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     final shelf = context.watch<ShelfController>();
     final isPodcast = album.source == ContentSource.apple;
     final frequency = isPodcast ? _updateFrequency() : null;
+    // 宽屏封面放大，别让大屏上只有一张邮票大小的图。
+    final wide = MediaQuery.sizeOf(context).width >= kWideBreakpoint;
+    final coverWidth = wide ? 168.0 : 110.0;
+    final coverHeight = wide ? 224.0 : 146.0;
 
     // 进度标记：chapterId → 历史；「在听」= 最近收听的章节
     final byChapter = {for (final h in _history) h.chapterId: h};
@@ -231,8 +236,8 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(tokens.radiusMd),
                         child: SizedBox(
-                          width: 110,
-                          height: 146,
+                          width: coverWidth,
+                          height: coverHeight,
                           child: CoverImage(
                             url: album.coverUrl,
                             title: album.title,

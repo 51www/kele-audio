@@ -205,8 +205,8 @@ void main() {
       expect(shelfGridColumns(240), 3);
       expect(shelfGridColumns(339), 3);
       expect(shelfGridColumns(360), 3);
-      expect(shelfGridColumns(800), 3);
-      expect(shelfGridColumns(1200), 3);
+      expect(shelfGridColumns(800), 4);
+      expect(shelfGridColumns(1200), 6);
     });
 
     test('卡片进度紧凑且百分比优先', () {

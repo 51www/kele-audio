@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/layout.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../core/api/podcast_source.dart';
@@ -108,7 +109,9 @@ class _PodcastFeedState extends State<PodcastFeed> {
       onRefresh: _load,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final colW = (constraints.maxWidth - tokens.spaceMd * 3) / 2;
+          final columns = gridColumnsFor(constraints.maxWidth);
+          final colW =
+              columnWidthFor(constraints.maxWidth, columns, tokens.spaceMd);
           final childAspect = colW / albumCardExtent(tokens, colW);
           return GridView.builder(
             controller: _scroll,
@@ -120,7 +123,7 @@ class _PodcastFeedState extends State<PodcastFeed> {
             ),
             physics: const AlwaysScrollableScrollPhysics(),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+              crossAxisCount: columns,
               mainAxisSpacing: tokens.spaceMd,
               crossAxisSpacing: tokens.spaceMd,
               childAspectRatio: childAspect,

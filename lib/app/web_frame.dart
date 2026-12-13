@@ -1,56 +1,49 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Web / 宽屏适配：把手机版式收成一列居中显示。
+import 'layout.dart';
+
+/// Web / 宽屏适配：内容区限制最大宽度并居中，两侧留白。
 ///
-/// 这个 App 的每屏都是按 400–460 的窄栏排的（列表、卡片、播放器都是单列），
-/// 直接在桌面上铺满 1440 会得到两列巨大卡片 + 通栏底栏，比例完全失控。
-/// 最省事的做法就是给宽屏套一层「纸底 + 居中窄栏」，同时把 MediaQuery 的
-/// size 改成窄栏尺寸，保证对话框、底部弹层、栅格断点都按手机宽度计算。
+/// 手机版式本身是单列窄栏，直接铺满 1440+ 会显得空旷；这里只在两端留白，
+/// 中间交给各页面自己做宽屏排版（发现页多列网格、首页侧栏导航），
+/// 而不是把整个 App 缩成一条手机长条。
 ///
-/// 只在 Web 且宽度 ≥ 720 时生效，手机 / 平板竖屏完全不受影响。
+/// 同时把 MediaQuery 的 size 收成内容区宽度，保证对话框、底部弹层、
+/// 栅格断点都按内容区而不是整屏计算。手机 / 竖屏平板完全不受影响。
 class WebFrame extends StatelessWidget {
   const WebFrame({super.key, required this.child});
 
   final Widget child;
 
-  /// 窄栏宽度：和设计稿一致（Pixel 7 的 412 略放大一点）。
-  static const double maxWidth = 460;
-
-  /// 视口宽于这个值才套框，竖屏手机不触发。
-  static const double breakpoint = 720;
-
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) return child;
     final mq = MediaQuery.of(context);
-    if (mq.size.width < breakpoint) return child;
+    if (mq.size.width < kWideBreakpoint) return child;
 
+    final theme = Theme.of(context);
     return ColoredBox(
-      color: const Color(0xFFE9E1D3),
+      // 两侧留白用比页面底色略深的纸色，让内容区边界一眼可见。
+      color: Color.alphaBlend(
+        theme.colorScheme.onSurface.withValues(alpha: 0.05),
+        theme.scaffoldBackgroundColor,
+      ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: maxWidth),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x22000000),
-                  blurRadius: 36,
-                  spreadRadius: 4,
+          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+          child: ClipRect(
+            child: MediaQuery(
+              data: mq.copyWith(
+                size: Size(
+                  mq.size.width.clamp(0, kMaxContentWidth),
+                  mq.size.height,
                 ),
-              ],
-            ),
-            child: ClipRect(
-              child: MediaQuery(
-                data: mq.copyWith(
-                  size: Size(maxWidth, mq.size.height),
-                  padding: EdgeInsets.zero,
-                  viewPadding: EdgeInsets.zero,
-                  viewInsets: EdgeInsets.zero,
-                ),
-                child: child,
+                padding: EdgeInsets.zero,
+                viewPadding: EdgeInsets.zero,
+                viewInsets: EdgeInsets.zero,
               ),
+              child: child,
             ),
           ),
         ),

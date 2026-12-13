@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/layout.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../core/api/content_config.dart';
@@ -231,7 +232,10 @@ class _CategoryFeedState extends State<CategoryFeed>
         builder: (context, constraints) {
           // 双列等宽网格：页边距 = 沟槽 = spaceMd，行高按列宽自适应
           //（16:9 封面 + 固定两行标题，UP 主/集数已叠进封面）。
-          final colW = (constraints.maxWidth - tokens.spaceMd * 3) / 2;
+          // 宽屏按可用宽度取列数：手机 2 列，PC 最多 5 列。
+          final columns = gridColumnsFor(constraints.maxWidth);
+          final colW =
+              columnWidthFor(constraints.maxWidth, columns, tokens.spaceMd);
           final childAspect = colW / albumCardExtent(tokens, colW);
           return ListView(
             controller: _scroll,
@@ -250,7 +254,7 @@ class _CategoryFeedState extends State<CategoryFeed>
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
+                  crossAxisCount: columns,
                   mainAxisSpacing: tokens.spaceMd,
                   crossAxisSpacing: tokens.spaceMd,
                   childAspectRatio: childAspect,
@@ -337,7 +341,9 @@ class _SkeletonGrid extends StatelessWidget {
     final shimmer = scheme.onSurface.withValues(alpha: 0.06);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final colW = (constraints.maxWidth - tokens.spaceMd * 3) / 2;
+        final columns = gridColumnsFor(constraints.maxWidth);
+        final colW =
+            columnWidthFor(constraints.maxWidth, columns, tokens.spaceMd);
         return GridView.builder(
           padding: EdgeInsets.fromLTRB(
             tokens.spaceMd,
@@ -347,7 +353,7 @@ class _SkeletonGrid extends StatelessWidget {
           ),
           physics: const AlwaysScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
+            crossAxisCount: columns,
             mainAxisSpacing: tokens.spaceMd,
             crossAxisSpacing: tokens.spaceMd,
             childAspectRatio: colW / albumCardExtent(tokens, colW),
