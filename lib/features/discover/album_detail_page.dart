@@ -363,99 +363,85 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     ),
                   ],
                   SizedBox(height: tokens.spaceMd),
-                  // 操作区（1 主 + 2 次）：主行动全宽置顶获得最大点击区，
-                  // 次行动等宽并排保持对称；层级与微信读书/Apple Books
-                  // 详情页一致（播放为主，收藏/缓存为辅）。
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton.icon(
-                      // 「播放全部」：立即进入播放页，装载/取址/开播与页面
-                      // 转场并行进行（playAlbum 入口同步置 loading，播放页
-                      // 第一帧即呈现装载态，不会闪过「未选择内容」空态）。
-                      // 播放逻辑与数据传递不变：仍是清空当前播放列表、导入
-                      // 本专辑列表并从第一集开播（fromStart，不走断点续播），
-                      // 失败由播放页展示错误态，与原先无论成败都 push 一致。
-                      onPressed: _orderedChapters.isEmpty
-                          ? null
-                          : () {
-                              context.push('/player');
-                              unawaited(player.playAlbum(album,
-                                  chapters: _orderedChapters, fromStart: true));
-                            },
-                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: const Text('播放全部'),
-                    ),
-                  ),
-                  SizedBox(height: tokens.spaceSm),
+// 操作区：**一个**主行动 + 至多两个圆形图标副行动。
+                  //
+                  // 原先「播放全部」通栏 + 收藏/整本缓存两个等宽通栏，三个
+                  // 48 高大按钮并排互相抢戏，也把首屏内容压下去。现在主行动
+                  // 吃满剩余宽度（播放是本页唯一必须显眼的事），收藏/缓存
+                  // 收成 52×52 圆形图标按钮，层级一眼可辨，更像成品。
                   Row(
                     children: [
                       Expanded(
                         child: SizedBox(
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final wasIn = shelf.has(album.id);
-                              await shelf.toggle(album.id);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context)
-                                ..hideCurrentSnackBar()
-                                ..showSnackBar(SnackBar(
-                                  content: Text(wasIn
-                                      ? '已移出书架：${album.title}'
-                                      : '已加入书架：${album.title}'),
-                                  // M7 修复遗留：收藏/播放钮在页首操作区，
-                                  // Snackbar 悬浮避让不遮挡页面内容
-                                  margin:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                                ));
-                            },
-                            icon: Icon(
-                              shelf.has(album.id)
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 18,
-                            ),
-                            label:
-                                Text(shelf.has(album.id) ? '已收藏' : '收藏'),
-                          ),
-                        ),
-                      ),
-                      // v1 播客不做离线缓存：不显示入口（避免点了才报错）
-                      if (!isPodcast) SizedBox(width: tokens.spaceSm),
-                      if (!isPodcast) Expanded(
-                        child: SizedBox(
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            // M8 离线缓存：整本入队（状态进度见 我的 → 离线缓存）
-                            onPressed: _chapters.isEmpty
+                          height: 52,
+                          child: FilledButton.icon(
+                            // 「播放全部」：立即进入播放页，装载/取址/开播与
+                            // 页面转场并行进行（playAlbum 入口同步置 loading，
+                            // 播放页第一帧即呈现装载态，不会闪过空态）。
+                            // 播放逻辑不变：清空当前列表、导入本专辑并从第一集
+                            // 开播（fromStart，不走断点续播），失败由播放页兜底。
+                            onPressed: _orderedChapters.isEmpty
                                 ? null
-                                : () async {
-                                    final ok = await context
-                                        .read<OfflineCacheService>()
-                                        .cacheAlbum(
-                                          album,
-                                          _chapters,
-                                        );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context)
-                                      ..hideCurrentSnackBar()
-                                      ..showSnackBar(SnackBar(
-                                        content: Text(ok
-                                            ? '已加入缓存队列：${album.title}（${_chapters.length} 章）'
-                                            : OfflineCacheService
-                                                .wifiOnlyBlockedMessage),
-                                        margin: const EdgeInsets.fromLTRB(
-                                            16, 0, 16, 96),
-                                      ));
+                                : () {
+                                    context.push('/player');
+                                    unawaited(player.playAlbum(album,
+                                        chapters: _orderedChapters,
+                                        fromStart: true));
                                   },
-                            icon: const Icon(
-                                Icons.download_for_offline_outlined,
-                                size: 18),
-                            label: const Text('整本缓存'),
+                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                            label: const Text('播放全部'),
                           ),
                         ),
                       ),
+                      SizedBox(width: tokens.spaceSm),
+                      _RoundAction(
+                        icon: shelf.has(album.id)
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        tooltip: shelf.has(album.id) ? '已收藏' : '收藏',
+                        active: shelf.has(album.id),
+                        onTap: () async {
+                          final wasIn = shelf.has(album.id);
+                          await shelf.toggle(album.id);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(
+                              content: Text(wasIn
+                                  ? '已移出书架：${album.title}'
+                                  : '已加入书架：${album.title}'),
+                              margin:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                            ));
+                        },
+                      ),
+                      // v1 播客不做离线缓存：连图标都不出现
+                      if (!isPodcast) ...[
+                        SizedBox(width: tokens.spaceSm),
+                        _RoundAction(
+                          icon: Icons.download_for_offline_outlined,
+                          tooltip: '缓存整本',
+                          onTap: _chapters.isEmpty
+                              ? null
+                              : () async {
+                                  // M8 离线缓存：整本入队（进度见 我的 → 离线缓存）
+                                  final ok = await context
+                                      .read<OfflineCacheService>()
+                                      .cacheAlbum(album, _chapters);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(SnackBar(
+                                      content: Text(ok
+                                          ? '已加入缓存队列：${album.title}（${_chapters.length} 章）'
+                                          : OfflineCacheService
+                                              .wifiOnlyBlockedMessage),
+                                      margin: const EdgeInsets.fromLTRB(
+                                          16, 0, 16, 96),
+                                    ));
+                                },
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -640,5 +626,62 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   static String _fmtPlay(int play) {
     if (play >= 10000) return '${(play / 10000).toStringAsFixed(1)} 万';
     return '$play';
+  }
+}
+
+/// 圆形副行动按钮：52×52、图标 + tooltip，激活态用主色浅底。
+///
+/// 详情页只有「播放」值得做成通栏主按钮；收藏/整本缓存属于低频次动作，
+/// 收成图标按钮既省首屏空间，也让页面的行动层级更清楚。
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active
+            ? scheme.primary.withValues(alpha: 0.14)
+            : scheme.surfaceContainer,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: active
+                ? scheme.primary.withValues(alpha: 0.32)
+                : tokens.hairlineColor,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: Icon(
+              icon,
+              size: 21,
+              color: active
+                  ? scheme.primary
+                  : (enabled
+                      ? scheme.onSurfaceVariant
+                      : scheme.onSurfaceVariant.withValues(alpha: 0.4)),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
