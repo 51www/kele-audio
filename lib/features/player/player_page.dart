@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -138,9 +139,7 @@ class _PlayerPageState extends State<PlayerPage> {
   static String _sleepLabel(PlayerService p) {
     if (p.stopAtChapterEnd) return '本章结束';
     if (!p.hasSleepTimer) return '定时';
-    final m = p.sleepRemaining.inMinutes;
-    final s = p.sleepRemaining.inSeconds % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
+    return _sleepClock(p.sleepRemaining);
   }
 
   // ------------------------------------------------------------------ 面板
@@ -195,99 +194,17 @@ class _PlayerPageState extends State<PlayerPage> {
             .replaceFirst(RegExp(r'0+$'), '')
             .replaceFirst(RegExp(r'\.$'), '');
 
-  /// 定时关闭面板（PRD §5.4）：时长 / 本章结束 / 取消 三组语义分层——
-  /// 6 个时长按 3×2 等宽网格排布（比列表更紧凑、对齐可比），
+  /// 定时关闭面板（PRD §5.4）：预设 / 自定义 / 本章结束 / 关闭 四组语义——
+  /// 预设 5·10·15·30·60 排成 3×2 网格（第六格是「自定义」入口），
   /// 「本章结束」与「关闭定时」作为两个停止条件并排在底部。
   static void _showSleepSheet(BuildContext context, PlayerService player) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) {
-        final tokens = AppTokens.of(sheetContext);
-        final none = !player.hasSleepTimer && !player.stopAtChapterEnd;
-
-        Future<void> apply(Future<void> Function() task) async {
-          await task();
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-        }
-
-        return SafeArea(
-          top: false,
-          // 底部安全距离：避开手势条/圆角屏，内容不贴边
-          minimum: const EdgeInsets.only(bottom: 12),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Text('定时关闭', style: tokens.sectionStyle),
-                      const Spacer(),
-                      _SleepStatusPill(player: player),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 8.0;
-                      final w = (constraints.maxWidth - gap * 2) / 3;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        children: [
-                          for (final m in const [5, 10, 15, 30, 45, 60])
-                            SizedBox(
-                              width: w,
-                              child: _SleepOption(
-                                label: '$m 分钟',
-                                selected: _sel(player, m, none),
-                                onTap: () => apply(
-                                  () => player.setSleepTimer(minutes: m),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SleepOption(
-                          label: '本章结束',
-                          selected: player.stopAtChapterEnd,
-                          onTap: () =>
-                              apply(() => player.setSleepTimer(minutes: 0)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SleepOption(
-                          label: '关闭定时',
-                          selected: false,
-                          enabled: !none,
-                          onTap: () => apply(player.cancelSleepTimer),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      // 展开「自定义」后内容高于默认的 9/16 上限，需要自己控高（见下）
+      isScrollControlled: true,
+      builder: (_) => _SleepSheet(player: player),
     );
-  }
-
-  static bool _sel(PlayerService p, int minutes, bool none) {
-    if (none || !p.hasSleepTimer || p.stopAtChapterEnd) return false;
-    final diff = p.sleepRemaining.inMinutes - minutes;
-    return diff == 0 || diff == -1;
   }
 
   /// 缓存面板：缓存本章 / 整本缓存（PRD §5.8；下载图标即入口语义）。
@@ -519,9 +436,7 @@ class _LoadingView extends StatelessWidget {
           SizedBox(height: tokens.spaceMd),
           Text(
             '正在准备播放…',
-            style: tokens.bodyStyle.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: tokens.bodyStyle.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
       ),
@@ -530,11 +445,23 @@ class _LoadingView extends StatelessWidget {
 }
 
 /// 睡眠定时状态文案：「本章结束」/「剩余 m:ss」/「未开启」。
+/// 倒计时文案：≥1 小时用 h:mm:ss，否则 m:ss。
+///
+/// 自定义时长上限放到 180 分钟后，`179:57` 这种写法读起来像分钟数爆表，
+/// 超过一小时就该带上小时位。
+String _sleepClock(Duration r) {
+  final s = (r.inSeconds % 60).toString().padLeft(2, '0');
+  if (r.inHours >= 1) {
+    final m = (r.inMinutes % 60).toString().padLeft(2, '0');
+    return '${r.inHours}:$m:$s';
+  }
+  return '${r.inMinutes}:$s';
+}
+
 String _sleepStatusText(PlayerService p) {
   if (p.stopAtChapterEnd) return '本章结束';
   if (!p.hasSleepTimer) return '未开启';
-  final r = p.sleepRemaining;
-  return '剩余 ${r.inMinutes}:${(r.inSeconds % 60).toString().padLeft(2, '0')}';
+  return '剩余 ${_sleepClock(p.sleepRemaining)}';
 }
 
 /// 睡眠定时剩余时间徽标（播放页顶部居中）：定时关闭开启倒计时停止时，
@@ -610,6 +537,313 @@ class _SleepStatusPill extends StatelessWidget {
   }
 }
 
+/// 定时关闭面板主体（独立 StatefulWidget 只为保存「自定义时长」这一个状态）。
+///
+/// 交互设计：
+/// 1. 预设时长仍是点击即生效（3×2 网格，省一次确认）；
+/// 2. 第六格「自定义」展开成**一行**输入条：数字框（1–180）+「开始」，
+///    只占 48 px 高，预设网格和底部两个停止条件都留在首屏内；
+/// 3. 展开即聚焦并全选，直接敲数字、回车（或点「开始」）就生效；
+/// 4. 已经用自定义时长计时中再次打开，面板默认展开并回填剩余分钟；
+/// 5. 只有输入合法才点亮「开始」，越界不静默夹值，避免「以为设了 300」。
+class _SleepSheet extends StatefulWidget {
+  const _SleepSheet({required this.player});
+
+  final PlayerService player;
+
+  /// 预设档位（45 分钟已按用户要求移除，改由自定义承载，且作为自定义默认值）。
+  static const List<int> presets = [5, 10, 15, 30, 60];
+
+  static const int customMin = 1;
+  static const int customMax = 180;
+  static const int customDefault = 45;
+
+  @override
+  State<_SleepSheet> createState() => _SleepSheetState();
+}
+
+class _SleepSheetState extends State<_SleepSheet> {
+  bool _customOpen = false;
+  late final TextEditingController _input;
+  final FocusNode _inputFocus = FocusNode();
+
+  PlayerService get _player => widget.player;
+
+  @override
+  void initState() {
+    super.initState();
+    final running = _player.hasSleepTimer && !_player.stopAtChapterEnd;
+    final minutes = _player.sleepRemaining.inMinutes;
+    final isCustom =
+        running && !_SleepSheet.presets.any((m) => (m - minutes).abs() <= 1);
+    if (isCustom) _customOpen = true;
+    _input = TextEditingController(
+      text: '${isCustom ? _clamp(minutes) : _SleepSheet.customDefault}',
+    );
+    if (isCustom) {
+      // 已经用自定义时长计时中：展开即全选，直接输入就能改
+      _input.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _input.text.length,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _inputFocus.dispose();
+    super.dispose();
+  }
+
+  static int _clamp(int minutes) =>
+      minutes.clamp(_SleepSheet.customMin, _SleepSheet.customMax);
+
+  /// 输入框当前值（空/非法时返回 null，用于禁用「开始」）。
+  int? get _typed {
+    final value = int.tryParse(_input.text.trim());
+    if (value == null) return null;
+    return value >= _SleepSheet.customMin && value <= _SleepSheet.customMax
+        ? value
+        : null;
+  }
+
+  void _openCustom() {
+    setState(() => _customOpen = true);
+    // 展开后立刻聚焦：手输数字是最短路径，不必再点一次输入框
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _inputFocus.requestFocus();
+      _input.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _input.text.length,
+      );
+    });
+  }
+
+  /// 「自定义」是否正在计时（剩余时长不等于任何预设档位）。
+  bool get _customRunning {
+    if (!_player.hasSleepTimer || _player.stopAtChapterEnd) return false;
+    final minutes = _player.sleepRemaining.inMinutes;
+    return !_SleepSheet.presets.any((m) => (m - minutes).abs() <= 1);
+  }
+
+  Future<void> _apply(Future<void> Function() task) async {
+    await task();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final player = _player;
+    final none = !player.hasSleepTimer && !player.stopAtChapterEnd;
+
+    return SafeArea(
+      top: false,
+      // 底部安全距离：避开手势条/圆角屏，内容不贴边
+      minimum: const EdgeInsets.only(bottom: 12),
+      child: ConstrainedBox(
+        // 最高 86% 屏高：自定义面板展开也能一屏看完，再高才滚动
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text('定时关闭', style: tokens.sectionStyle),
+                    const Spacer(),
+                    _SleepStatusPill(player: player),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 8.0;
+                    final w = (constraints.maxWidth - gap * 2) / 3;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final m in _SleepSheet.presets)
+                          SizedBox(
+                            width: w,
+                            child: _SleepOption(
+                              label: '$m 分钟',
+                              selected: _isPreset(player, m, none),
+                              onTap: () => _apply(
+                                () => player.setSleepTimer(minutes: m),
+                              ),
+                            ),
+                          ),
+                        SizedBox(
+                          width: w,
+                          child: _SleepOption(
+                            label: '自定义',
+                            selected: _customRunning,
+                            trailingIcon: _customOpen
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            onTap: () => _customOpen
+                                ? setState(() => _customOpen = false)
+                                : _openCustom(),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                if (_customOpen) ...[
+                  const SizedBox(height: 10),
+                  _buildCustomPanel(tokens),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SleepOption(
+                        label: '本章结束',
+                        selected: player.stopAtChapterEnd,
+                        onTap: () =>
+                            _apply(() => player.setSleepTimer(minutes: 0)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SleepOption(
+                        label: '关闭定时',
+                        selected: false,
+                        enabled: !none,
+                        onTap: () => _apply(player.cancelSleepTimer),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 自定义时长面板：一行搞定——标签 + 数字输入 + 「开始」。
+  ///
+  /// 交互取舍：滚轮虽然「像电子钟」，但占掉 200+ px。改成手输后整块只有
+  /// 44 px 高，预设网格与「本章结束 / 关闭定时」都在首屏内，不用滚动。
+  /// 输入限制在 1–180 分钟纯数字；为空或越界时「开始」置灰，不会静默夹值。
+  Widget _buildCustomPanel(AppTokens tokens) {
+    final scheme = Theme.of(context).colorScheme;
+    final minutes = _typed;
+    // 输空或越界：边框转成 error 色、单位位置换成范围提示，比只置灰按钮更明确
+    final invalid = minutes == null;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(color: tokens.hairlineColor),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '自定义',
+            style: tokens.captionStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 62,
+            height: 34,
+            child: TextField(
+              controller: _input,
+              focusNode: _inputFocus,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              textInputAction: TextInputAction.done,
+              maxLength: 3,
+              // 只留数字：中文输入法/粘贴带单位也不会污染
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submitCustom(),
+              style: tokens.numStyle.copyWith(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+              cursorHeight: 18,
+              decoration: InputDecoration(
+                counterText: '',
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                filled: true,
+                fillColor: scheme.surface.withValues(alpha: 0.7),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide(
+                    color: invalid
+                        ? scheme.error.withValues(alpha: 0.45)
+                        : tokens.hairlineColor,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide(
+                    color: scheme.primary.withValues(alpha: 0.55),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            invalid ? '1–180 分钟' : '分钟',
+            style: tokens.captionStyle.copyWith(
+              fontSize: invalid ? 11 : null,
+              color: invalid ? scheme.error.withValues(alpha: 0.85) : null,
+            ),
+          ),
+          const Spacer(),
+          SizedBox(
+            height: 34,
+            child: FilledButton(
+              onPressed: minutes == null ? null : _submitCustom,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('开始'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _submitCustom() {
+    final minutes = _typed;
+    if (minutes == null) return;
+    _apply(() => _player.setSleepTimer(minutes: minutes));
+  }
+
+  /// 预设档位选中判定：倒计时每秒在减，允许 1 分钟误差。
+  static bool _isPreset(PlayerService p, int minutes, bool none) {
+    if (none || !p.hasSleepTimer || p.stopAtChapterEnd) return false;
+    final diff = p.sleepRemaining.inMinutes - minutes;
+    return diff == 0 || diff == -1;
+  }
+}
+
 /// 定时面板选项按钮：胶囊形、高度 40、圆角/配色沿用主题 token——
 /// 选中态主色淡染底 + 主色描边与文字 + 对勾，未选中态纸面淡底 + 发丝描边；
 /// 禁用态（已关闭定时时点「关闭定时」）降透明度且不响应点击。
@@ -619,6 +853,7 @@ class _SleepOption extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.enabled = true,
+    this.trailingIcon,
   });
 
   static const double height = 40;
@@ -627,6 +862,9 @@ class _SleepOption extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 尾部小图标（仅「自定义」用：展开/收起提示；选中对勾优先级更高）。
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -672,6 +910,10 @@ class _SleepOption extends StatelessWidget {
                   ),
                 ),
               ),
+              if (trailingIcon != null) ...[
+                const SizedBox(width: 2),
+                Icon(trailingIcon, size: 16, color: fg.withValues(alpha: 0.7)),
+              ],
             ],
           ),
         ),
@@ -706,9 +948,7 @@ class _LiquidBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(gradient: tokens.cardGradient),
-        ),
+        DecoratedBox(decoration: BoxDecoration(gradient: tokens.cardGradient)),
         if (withArt)
           ImageFiltered(
             imageFilter: ui.ImageFilter.blur(sigmaX: 32, sigmaY: 32),
@@ -847,10 +1087,7 @@ class _TrackPane extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _Cover(
-                    coverUrl: album?.coverUrl ?? '',
-                    size: coverSize,
-                  ),
+                  _Cover(coverUrl: album?.coverUrl ?? '', size: coverSize),
                   SizedBox(height: tokens.spaceLg),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -899,9 +1136,7 @@ class _TrackPane extends StatelessWidget {
                   SizedBox(height: tokens.spaceMd),
                   SizedBox(
                     width: coverSize,
-                    child: QuoteCard(
-                      onTap: () => openMyHighlights(context),
-                    ),
+                    child: QuoteCard(onTap: () => openMyHighlights(context)),
                   ),
                   if (player.error != null) ...[
                     const SizedBox(height: 8),
@@ -976,9 +1211,9 @@ class _TranscriptViewState extends State<_TranscriptView> {
     setState(() => _cues = null);
     try {
       final cues = await context.read<SubtitleSource>().fetch(
-            bvid: chapter.bvid,
-            cid: chapter.cid,
-          );
+        bvid: chapter.bvid,
+        cid: chapter.cid,
+      );
       // 已切章 / 页面已销毁：丢弃过期响应
       if (!mounted || _chapterKey != key) return;
       setState(() => _cues = cues);
@@ -1161,9 +1396,7 @@ class _PlayButton extends StatelessWidget {
         padding: const EdgeInsets.all(0),
         minimumSize: const Size(72, 72),
         // 雾面极简：主按钮用 22 圆角的圆角方形，不用正圆
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       onPressed: busy ? null : player.toggle,
       child: busy
@@ -1308,7 +1541,9 @@ class _ActionDock extends StatelessWidget {
       child: Row(
         children: [
           _DockButton(
-            icon: inShelf ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            icon: inShelf
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
             label: inShelf ? '已收藏' : '收藏',
             active: inShelf,
             onTap: () async {
@@ -1417,10 +1652,7 @@ class _DockMenu extends StatelessWidget {
             child: const Text('查看专辑'),
           ),
         ],
-        child: const _DockContent(
-          icon: Icons.more_horiz_rounded,
-          label: '更多',
-        ),
+        child: const _DockContent(icon: Icons.more_horiz_rounded, label: '更多'),
       ),
     );
   }
