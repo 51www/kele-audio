@@ -71,8 +71,11 @@ class PlayerService extends ChangeNotifier
         _media = media ?? NoopMediaBridge(),
         _engineFactory = engineFactory ?? createPlayerEngine {
     _rate = prefs.rate;
-    _mode = prefs.mode;
-    _quality = prefs.quality;
+    // 播放模式设置项已下线：固定顺序播放（队列播完即停）。
+    _mode = PlayMode.sequential;
+    // 音质设置项已下线：先取匿名可用最高档，账号态确认后由
+    // [setEntitlement] 自动升到 192K / Hi-Res。
+    _quality = AudioQuality.highestUnlocked(bound: false, isVip: false);
     _stopAtChapterEnd = prefs.stopAtChapterEnd;
   }
 
@@ -704,24 +707,9 @@ class PlayerService extends ChangeNotifier
     }
   }
 
-  /// M5 设置页改「默认音质」：只改默认值与**之后**的取址档位，
-  /// 不打断正在播的流（与播放页音质面板的「立即切换」区分）。
-  Future<void> setDefaultQuality(AudioQuality q) async {
-    if (q == _quality) return;
-    _quality = q;
-    await prefs.saveQuality(q);
-    notifyListeners();
-  }
-
-  /// 权限同步（绑定/大会员态，Q2/Q3）：
-  /// 1. 当前档位不达标时自动回落到 [AudioQuality.highestUnlocked]
-  ///    （解绑→132K、大会员过期→192K），走 [setQuality] 立即生效，
-  ///    保证「所选即可播」；
-  /// 2. 权限提升**不**自动升档（绑定升档仅 132K→192K 由绑定页显式触发，
-  ///    大会员只解锁 Hi-Res 不自动切换）。
-  ///
-  /// [bound]/[isVip] 必须是**已确认**的账号态（账号加载/刷新后调用），
-  /// 不要在启动早期用默认 false 调用，否则会把已保存的 192K/Hi-Res 误降档。
+  /// 权限同步（绑定/大会员态）：音质不再让用户手选，始终取当前权限下
+  /// 能播的最高档——绑定后 132K → 192K，开大会员再升 Hi-Res；解绑或会员
+  /// 过期则同样自动回落。升档也走 [setQuality]，正在播时重取址续播不归零。
   Future<void> setEntitlement({
     required bool bound,
     required bool isVip,
@@ -729,8 +717,9 @@ class PlayerService extends ChangeNotifier
     final changed = bound != _bound || isVip != _isVip;
     _bound = bound;
     _isVip = isVip;
-    if (!_quality.isUnlocked(bound: bound, isVip: isVip)) {
-      await setQuality(AudioQuality.highestUnlocked(bound: bound, isVip: isVip));
+    final best = AudioQuality.highestUnlocked(bound: bound, isVip: isVip);
+    if (best != _quality) {
+      await setQuality(best);
       return;
     }
     if (changed) notifyListeners();
@@ -745,13 +734,9 @@ class PlayerService extends ChangeNotifier
   /// 本地备份还原后重读持久化参数（只更新默认值，不打断当前播放）。
   void reloadPrefs() {
     _rate = prefs.rate;
-    _mode = prefs.mode;
-    _quality = prefs.quality;
-    // 权限钳制（Q3）：恢复出的档位不达标同样回落，保证「所选即可播」；
-    // 这里只改内存值不打断播放，落库由下一次 setQuality/setEntitlement 收口。
-    if (!_quality.isUnlocked(bound: _bound, isVip: _isVip)) {
-      _quality = AudioQuality.highestUnlocked(bound: _bound, isVip: _isVip);
-    }
+    // 模式与音质已改为策略值：模式固定顺序播放，音质跟随当前账号权限。
+    _mode = PlayMode.sequential;
+    _quality = AudioQuality.highestUnlocked(bound: _bound, isVip: _isVip);
     _stopAtChapterEnd = prefs.stopAtChapterEnd;
     notifyListeners();
   }

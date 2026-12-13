@@ -37,6 +37,9 @@ class _FakePort implements TtsReaderPort {
   Set<int> hangChapters = const {};
 
   @override
+  Future<List<String>?> readyParagraphs(int chapterIndex) async => null;
+
+  @override
   Future<int> currentChapter() async => chapter;
 
   @override

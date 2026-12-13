@@ -513,7 +513,7 @@ void main() {
     await h.dispose();
   });
 
-  test('P-08 倍速/音质/播放模式持久化：重启后保留', () async {
+  test('P-08 倍速持久化；音量档与播放模式改为策略值（重启不保留手选）', () async {
     final h = makeHarness();
     final p = await h.start();
     final chapters = makeChapters();
@@ -528,9 +528,10 @@ void main() {
 
     final p2 = await h.restart();
     expect(p2.rate, 1.5);
-    expect(p2.quality, AudioQuality.q192k);
-    expect(p2.mode, PlayMode.loopAll);
     expect(p2.rateLabel, '1.5x');
+    // 设置项已下线：默认匿名最高档 132K、固定顺序播放
+    expect(p2.quality, AudioQuality.q132k);
+    expect(p2.mode, PlayMode.sequential);
     await h.dispose();
   });
 
@@ -810,34 +811,6 @@ void main() {
     await h.dispose();
   });
 
-  test('M5 默认音质：setDefaultQuality 只改之后取址，不打断正在播', () async {
-    final h = makeHarness();
-    final p = await h.start();
-    final chapters = makeChapters();
-
-    await p.playAlbum(makeAlbum(), chapters: chapters);
-    h.engine.durationC.add(const Duration(seconds: 100));
-    h.engine.positionC.add(const Duration(seconds: 21));
-    await settle();
-
-    final opensBefore = h.engine.opens.length;
-    final forcedBefore =
-        h.playUrl.calls.where((c) => c.forceRefresh).length;
-
-    await p.setDefaultQuality(AudioQuality.q64k);
-    await settle();
-    expect(p.quality, AudioQuality.q64k);
-    expect(h.engine.opens.length, opensBefore, reason: '不得重开流');
-    expect(h.playUrl.calls.where((c) => c.forceRefresh).length, forcedBefore,
-        reason: '不得强制重取址');
-    expect(p.playing, isTrue, reason: '正在播不得被打断');
-
-    // 持久化：重启后保留
-    final p2 = await h.restart();
-    expect(p2.quality, AudioQuality.q64k);
-    await h.dispose();
-  });
-
   test('Q3 权限回退：解绑 → 192K/Hi-Res 自动回落 132K（所选即可播）', () async {
     final h = makeHarness();
     final p = await h.start();
@@ -869,19 +842,15 @@ void main() {
     await h.dispose();
   });
 
-  test('Q2 权限提升不自动升档：绑定/大会员只解锁不切换', () async {
+  test('音质自动跟随权限：绑定升 192K，大会员升 Hi-Res', () async {
     final h = makeHarness();
     final p = await h.start();
 
-    await p.setQuality(AudioQuality.q132k);
+    expect(p.quality, AudioQuality.q132k, reason: '匿名最高 132K');
+    await p.setEntitlement(bound: true, isVip: false);
+    expect(p.quality, AudioQuality.q192k, reason: '绑定后自动 192K');
     await p.setEntitlement(bound: true, isVip: true);
-    expect(p.quality, AudioQuality.q132k, reason: '解锁不等于切换，显式档位不动');
-
-    // 显式 64K 同样不动
-    await p.setEntitlement(bound: false, isVip: false);
-    await p.setQuality(AudioQuality.q64k);
-    await p.setEntitlement(bound: true, isVip: true);
-    expect(p.quality, AudioQuality.q64k);
+    expect(p.quality, AudioQuality.qHiRes, reason: '大会员自动 Hi-Res');
     await h.dispose();
   });
 

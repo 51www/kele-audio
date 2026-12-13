@@ -4,7 +4,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/theme/app_tokens.dart';
 import '../../../app/widgets/common.dart';
-import '../../../core/domain/playback.dart';
 import '../../../core/services/bili_account_service.dart';
 import '../../../core/services/player/player_service.dart';
 import '../../discover/album_card.dart' show CoverImage;
@@ -14,8 +13,8 @@ import '../../discover/album_card.dart' show CoverImage;
 /// 扫码登录（PRD §7.6）：二维码登录链接由 `core/api` 生成并定时轮询，
 /// 确认后 SESSDATA 等登录态仅存本地；绑定后解锁 192K 音质（大会员再解锁 Hi-Res）。
 ///
-/// 联动（Q2/Q3）：绑定成功且当前档 132K → 自动升档 192K（显式 64K 不动，
-/// 大会员不自动切 Hi-Res）；解绑 → 档位回落 132K 并提示。
+/// 音质联动已改为自动：账号态同步后播放器直接取当前权限下最高档，
+/// 页面只负责提示，不再手动升档。
 class BiliAccountPage extends StatefulWidget {
   const BiliAccountPage({super.key});
 
@@ -62,21 +61,19 @@ class _BiliAccountPageState extends State<BiliAccountPage> {
     }
   }
 
-  /// 绑定成功：仅当前档 132K 时自动升档 192K（显式 64K 不动、不自动切 Hi-Res）。
+  /// 绑定成功提示：音质不再需要手动升档——账号态同步后播放器会自动
+  /// 切到当前权限下的最高档（绑定 192K、大会员再上 Hi-Res）。
   Future<void> _onBoundSuccess() async {
-    final upgrade = _player.quality == AudioQuality.q132k;
-    if (upgrade) {
-      await _player.setQuality(AudioQuality.q192k);
-    }
+    // 同步一次账号态，档位由播放器按权限自动取最高（不再手选/手升）。
+    await _player.setEntitlement(
+      bound: _service.bound,
+      isVip: _service.isVip,
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(
-            upgrade ? '绑定成功，已切换到 192K 音质' : '绑定成功，192K 音质已解锁',
-          ),
-        ),
+        const SnackBar(content: Text('绑定成功，已自动启用可用最高音质')),
       );
   }
 

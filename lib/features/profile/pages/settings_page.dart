@@ -2,18 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/di.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../app/theme/theme_controller.dart';
 import '../../../app/widgets/common.dart';
 import '../../../app/widgets/theme_preset_picker.dart';
-import '../../../core/domain/playback.dart';
 import '../../../core/services/backup/backup_delivery.dart';
 import '../../../core/services/backup/backup_pick.dart';
 import '../../../core/services/backup/backup_service.dart';
 import '../../../core/services/bili_account_service.dart';
-import '../../../core/services/player/player_service.dart';
-import '../../../core/services/settings_store.dart';
 import 'tts_settings_section.dart';
 import 'version_update_section.dart';
 
@@ -35,8 +31,6 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final theme = context.watch<ThemeController>();
-    final player = context.watch<PlayerService>();
-    final settings = context.watch<SettingsStore>();
     final account = context.watch<BiliAccountService>();
     final backup = context.watch<BackupService>();
 
@@ -82,72 +76,6 @@ class SettingsPage extends StatelessWidget {
                 ThemePresetPicker(
                   selected: theme.preset,
                   onSelected: theme.setPreset,
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: tokens.spaceMd),
-          _SectionCard(
-            icon: Icons.play_circle_outline_rounded,
-            title: '播放',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('默认音质', style: tokens.captionStyle),
-                const SizedBox(height: 8),
-                _QualityPicker(player: player, account: account),
-                const SizedBox(height: 8),
-                Text(_qualityHint(account), style: tokens.captionStyle),
-                const SizedBox(height: 4),
-                Text(
-                  '切换立即生效并自动续播；Hi-Res 流量约为 192K 的数倍，建议在 Wi-Fi 下使用。',
-                  style: tokens.captionStyle.copyWith(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('默认播放模式', style: tokens.captionStyle),
-                const SizedBox(height: 8),
-                SegmentedButton<PlayMode>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final m in PlayMode.values)
-                      ButtonSegment(value: m, label: Text(m.label)),
-                  ],
-                  selected: {player.mode},
-                  onSelectionChanged: (s) => player.setMode(s.first),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: tokens.spaceMd),
-          _SectionCard(
-            icon: Icons.tune_rounded,
-            title: '高级设置',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('显示编辑精选'), 
-                  value: settings.featuredVisible,
-                  onChanged: settings.setFeaturedVisible,
-                ),
-                const SizedBox(height: 6),
-                Text('发现页类型显示', style: tokens.captionStyle),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final cat in _controllableCategories(context))
-                      FilterChip(
-                        label: Text(cat.name),
-                        selected: settings.isCategoryVisible(cat.id),
-                        onSelected: (v) => settings.setCategoryVisible(cat.id, v),
-                      ),
-                  ],
                 ),
               ],
             ),
@@ -483,14 +411,6 @@ class SettingsPage extends StatelessWidget {
   }
 
   /// 高级设置里可控制显隐的分类：成人分类去掉固定显示的「推荐」。
-  List<({String id, String name})> _controllableCategories(BuildContext context) {
-    final cats = context.read<AppServices>().content.adultCategories;
-    return [
-      for (final c in cats)
-        if (c.id != SettingsStore.pinnedCategoryId) (id: c.id, name: c.name),
-    ];
-  }
-
   /// 儿童模式开关（原发现页顶部入口迁入）：开启直接切，
   /// 关闭走二次确认弹层防误触（ThemeController.setChildren 约定）。
   Future<void> _toggleKids(BuildContext context, bool current) async {
@@ -518,156 +438,6 @@ class SettingsPage extends StatelessWidget {
     await context.read<ThemeController>().setChildren(!current);
   }
 
-}
-
-/// 音质档位选择（Q1 锁态控件）：
-///
-/// - 64K / 132K 匿名可选；192K 需绑定；Hi-Res 需大会员（[AudioQuality.isUnlocked]）；
-/// - 锁定档**灰显 + 锁标可见**，点击弹 SnackBar 引导（未绑定时 192K/Hi-Res
-///   带「去绑定」直达绑定页）；
-/// - 选档走 [PlayerService.setQuality]：立即重取址并续播（Q8a）。
-class _QualityPicker extends StatelessWidget {
-  const _QualityPicker({required this.player, required this.account});
-
-  final PlayerService player;
-  final BiliAccountService account;
-
-  @override
-  Widget build(BuildContext context) {
-    final bound = account.bound;
-    final isVip = account.isVip;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final q in AudioQuality.values)
-          _QualityChip(
-            label: q.label,
-            selected: player.quality == q,
-            locked: !q.isUnlocked(bound: bound, isVip: isVip),
-            onTap: () => _pick(context, q, bound: bound, isVip: isVip),
-          ),
-      ],
-    );
-  }
-
-  void _pick(
-    BuildContext context,
-    AudioQuality q, {
-    required bool bound,
-    required bool isVip,
-  }) {
-    if (!q.isUnlocked(bound: bound, isVip: isVip)) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(_lockHint(q, bound: bound, isVip: isVip)),
-            action: bound
-                ? null
-                : SnackBarAction(
-                    label: '去绑定',
-                    onPressed: () => context.push('/profile/bili-account'),
-                  ),
-          ),
-        );
-      return;
-    }
-    player.setQuality(q);
-    // 首次选 Hi-Res：一次性流量提示（Q2a，提示过不再打扰）
-    if (q == AudioQuality.qHiRes && !player.prefs.hiresHintShown) {
-      player.prefs.saveHiresHintShown();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Hi-Res 无损音质流量约为 192K 的数倍，建议在 Wi-Fi 下收听。'),
-            duration: Duration(seconds: 5),
-          ),
-        );
-    }
-  }
-}
-
-/// 单个音质档位：选中态 / 锁定态（灰显 + 锁标）均可点。
-class _QualityChip extends StatelessWidget {
-  const _QualityChip({
-    required this.label,
-    required this.selected,
-    required this.locked,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool locked;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final fg = switch ((selected, locked)) {
-      (_, true) => scheme.onSurfaceVariant.withValues(alpha: 0.5),
-      (true, false) => scheme.onPrimaryContainer,
-      _ => scheme.onSurface,
-    };
-    final bg = switch ((selected, locked)) {
-      (true, false) => scheme.primaryContainer,
-      _ => scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-    };
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(tokens.radiusPill),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(tokens.radiusPill),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: tokens.captionStyle.copyWith(
-                  color: fg,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-              if (locked) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.lock_outline_rounded,
-                  size: 13,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 音质区动态说明行（随绑定/会员态变化）。
-String _qualityHint(BiliAccountService account) {
-  if (!account.bound) {
-    return '当前可用 64K / 132K；绑定 B 站账号解锁 192K，开通大会员再解锁 Hi-Res。';
-  }
-  if (!account.isVip) {
-    return '已解锁 192K；开通大会员可解锁 Hi-Res 无损音质。';
-  }
-  return '全部音质已解锁，可播放 Hi-Res 无损。';
-}
-
-/// 锁定档位点击引导文案。
-String _lockHint(AudioQuality q, {required bool bound, required bool isVip}) {
-  if (bound && !isVip && q == AudioQuality.qHiRes) {
-    return 'Hi-Res 需要大会员解锁';
-  }
-  return '${q.label} 需要${q.needsVip ? '绑定 B 站账号并开通大会员' : '绑定 B 站账号'}解锁';
 }
 
 /// 账号绑定入口行：图标 + 标题/副标题 + 绑定状态，点击进入对应绑定页。
