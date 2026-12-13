@@ -75,6 +75,54 @@ void main() {
     });
   });
 
+  group('榜单兜底', () {
+    test('主接口 503 时改用旧版 RSS，字段照常映射', () async {
+      final adapter = _FakeAdapter((uri) {
+        if (uri.toString().contains('marketingtools')) {
+          return ResponseBody.fromString('upstream unavailable', 503);
+        }
+        // 旧版 RSS：im: 命名空间 + id.attributes.im:id
+        return _json({
+          'feed': {
+            'entry': [
+              {
+                'im:name': {'label': '忽左忽右'},
+                'im:image': [
+                  {'label': 'https://x/55x55bb.png'},
+                  {'label': 'https://x/170x170bb.png'},
+                ],
+                'im:artist': {'label': 'JustPod'},
+                'id': {
+                  'label': 'https://podcasts.apple.com/cn/podcast/id1',
+                  'attributes': {'im:id': '1532976263'},
+                },
+              },
+            ],
+          },
+        });
+      });
+
+      final page = await _source(adapter).browse(PodcastChannel.builtIn.first, 1);
+
+      expect(adapter.calls.length, 2, reason: '主接口失败后应再打一次旧版 RSS');
+      expect(page.items, hasLength(1));
+      expect(page.items.first.id, 'apple:show:1532976263');
+      expect(page.items.first.title, '忽左忽右');
+      expect(page.items.first.upName, 'JustPod');
+      expect(page.items.first.coverUrl, contains('400x400bb'));
+    });
+
+    test('两个接口都失败时抛错（不再静默返回空列表）', () async {
+      final adapter = _FakeAdapter(
+        (_) => ResponseBody.fromString('down', 503),
+      );
+      await expectLater(
+        _source(adapter).browse(PodcastChannel.builtIn.first, 1),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
   group('搜索 → Album', () {
     test('中文关键词走 URL 编码；两区合并去重，保留 cn 优先', () async {
       final adapter = _FakeAdapter((uri) {

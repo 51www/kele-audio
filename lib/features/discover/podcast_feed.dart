@@ -80,19 +80,27 @@ class _PodcastFeedState extends State<PodcastFeed> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_items.isEmpty && _error != null) {
+      // 错误只留一行可读摘要（原始 DioException 太长，会把面板撑爆），
+      // 完整堆栈走 log，不往界面上堆。
+      final err = _error!.replaceFirst('Bad state: ', '');
+      final brief = err.length > 90 ? '${err.substring(0, 90)}…' : err;
       return EmptyState(
         icon: Icons.cloud_off_rounded,
         title: '加载失败',
-        message: '苹果播客接口暂时没响应，稍后重试试试。\n($_error)',
+        message: '苹果播客接口暂时没响应，稍后重试。\n$brief',
         actionLabel: '重试',
         onAction: _load,
       );
     }
     if (_items.isEmpty) {
-      return const EmptyState(
+      // 空态也要给重试入口：这里不是可滚动列表，用户没法「下拉刷新」，
+      // 只靠文案提示会卡死在空白页。
+      return EmptyState(
         icon: Icons.podcasts_rounded,
         title: '这个频道暂时没有内容',
-        message: '换个频道看看，或下拉刷新重试。',
+        message: '苹果接口这会儿没返回内容，换个频道或点下面重试。',
+        actionLabel: '重新加载',
+        onAction: _load,
       );
     }
 

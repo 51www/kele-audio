@@ -78,8 +78,9 @@ void main() {
     await tester.tap(find.text('相声曲艺'));
     await pumpThroughLoad(tester);
     expect(find.text('加载失败'), findsOneWidget); // 当前可见的分类
-    // 访问过的两个分类都保活（含隐藏的推荐 feed）
-    expect(find.text('加载失败', skipOffstage: false).evaluate().length, 2);
+    // 访问过的分类都保活（含隐藏的推荐 feed）。播客「热门」在上面的切换
+    // 测试里已经挂载过，此时榜单接口同样失败 → 一共 3 个错误态。
+    expect(find.text('加载失败', skipOffstage: false).evaluate().length, 3);
 
     // ── Tab 2 书架：空态 + 建表/DAO 读写 Demo ───────────────────────
     await tester.tap(find.text('书架'));

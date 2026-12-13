@@ -128,8 +128,17 @@ class PodcastSource {
     return Uri.base.resolve('/json?u=${Uri.encodeComponent(full)}').toString();
   }
 
-  Future<dynamic> _get(String base, Map<String, dynamic> query) async {
-    final res = await _dio.get<dynamic>(_endpoint(base, query));
+  Future<dynamic> _get(
+    String base,
+    Map<String, dynamic> query, {
+    Duration? receiveTimeout,
+  }) async {
+    final res = await _dio.get<dynamic>(
+      _endpoint(base, query),
+      options: receiveTimeout == null
+          ? null
+          : Options(receiveTimeout: receiveTimeout),
+    );
     return res.data;
   }
 
@@ -286,20 +295,89 @@ class PodcastSource {
 
   // --------------------------------------------------------------- 请求实现
 
+  /// 榜单：官方 marketingtools 接口为主，旧版 RSS 兜底。
+  ///
+  /// 背景（实测）：marketingtools 偶发首包 26~32s，甚至会直接回 504；
+  /// 旧版 `itunes.apple.com/{country}/rss/toppodcasts` 走的是 itunes CDN，
+  /// 通常 0.4s 内返回，字段更旧但足够列表使用。
+  ///
+  /// 两次都失败时**抛错**而不是返回空数组：静默返回空会让「接口故障」
+  /// 伪装成「这个频道没有内容」，用户没有重试入口，也查不到原因。
   Future<List<Album>> _chart(String country, int limit, String channelId) async {
+    Object? lastError;
+
+    // ① 主接口：给 12s 上限，超时/504 立刻换兜底，不再干等 30s
     try {
-      final data = await _get('$chartBase/$country/podcasts/top/$limit/podcasts.json', const <String, dynamic>{});
-      final feed = _asMap(data)?['feed'];
-      final results = _asMap(feed)?['results'];
-      if (results is! List) return const [];
-      return [
-        for (final raw in results)
-          if (_asMap(raw) != null) _albumFromChart(_asMap(raw)!, country, channelId),
+      final data = await _get(
+        '$chartBase/$country/podcasts/top/$limit/podcasts.json',
+        const <String, dynamic>{},
+        receiveTimeout: const Duration(seconds: 12),
+      );
+      final results = _asMap(_asMap(data)?['feed'])?['results'];
+      final items = [
+        if (results is List)
+          for (final raw in results)
+            if (_asMap(raw) != null)
+              _albumFromChart(_asMap(raw)!, country, channelId),
       ];
+      if (items.isNotEmpty) return items;
+      lastError = StateError('主接口返回空榜单');
     } catch (e) {
-      _log('[podcast] chart $country failed: $e');
-      return const [];
+      lastError = e;
+      _log('[podcast] chart(marketingtools) $country failed: $e');
     }
+
+    // ② 兜底：旧版 RSS 榜单
+    try {
+      final data = await _get(
+        'https://itunes.apple.com/$country/rss/toppodcasts/limit=$limit/json',
+        const <String, dynamic>{},
+        receiveTimeout: const Duration(seconds: 15),
+      );
+      final rawEntry = _asMap(_asMap(data)?['feed'])?['entry'];
+      final entries = rawEntry is List ? rawEntry : [rawEntry];
+      final items = [
+        for (final raw in entries)
+          if (_asMap(raw) != null)
+            _albumFromLegacyChart(_asMap(raw)!, country, channelId),
+      ].where((a) => a.id != 'apple:show:0').toList();
+      if (items.isNotEmpty) {
+        _log('[podcast] chart $country 使用旧版 RSS 兜底（${items.length} 条）');
+        return items;
+      }
+    } catch (e) {
+      lastError = e;
+      _log('[podcast] chart(legacy rss) $country failed: $e');
+    }
+
+    throw StateError('播客榜单加载失败：$lastError');
+  }
+
+  /// 旧版 RSS 榜单条目 → [Album]（`im:` 前缀的命名空间字段）。
+  Album _albumFromLegacyChart(
+    Map<String, dynamic> m,
+    String country,
+    String channelId,
+  ) {
+    final idNode = _asMap(m['id']);
+    final id = _toInt(_asMap(idNode?['attributes'])?['im:id'] ?? idNode?['label']);
+    final images = m['im:image'];
+    String cover = '';
+    if (images is List && images.isNotEmpty) {
+      cover = '${_asMap(images.last)?['label'] ?? ''}';
+    }
+    return Album(
+      id: 'apple:show:$id',
+      sourceType: SourceType.multiPart,
+      title: '${_asMap(m['im:name'])?['label'] ?? ''}',
+      coverUrl: Album.normalizeCover(_artwork(cover)),
+      upName: '${_asMap(m['im:artist'])?['label'] ?? ''}',
+      chapterCount: 0,
+      categoryId: channelId,
+      createdAt: _parseDate(_asMap(m['updated'])?['label']),
+      source: ContentSource.apple,
+      region: country,
+    );
   }
 
   Future<List<Album>> _searchOne(
