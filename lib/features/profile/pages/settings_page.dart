@@ -15,6 +15,7 @@ import '../../../core/services/bili_account_service.dart';
 import '../../../core/services/player/player_service.dart';
 import '../../../core/services/settings_store.dart';
 import 'tts_settings_section.dart';
+import 'version_update_section.dart';
 
 /// 设置页（PRD §5.6.4，M5 接线）。
 ///
@@ -214,6 +215,12 @@ class SettingsPage extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+          SizedBox(height: tokens.spaceMd),
+          _SectionCard(
+            icon: Icons.system_update_alt_rounded,
+            title: '版本与更新',
+            child: const VersionUpdateSection(),
           ),
         ],
       ),

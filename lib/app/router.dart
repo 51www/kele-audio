@@ -5,7 +5,6 @@ import '../features/discover/album_detail_page.dart';
 import '../features/discover/discover_page.dart';
 import '../features/discover/search_page.dart';
 import '../features/discover/up_profile_page.dart';
-import '../features/profile/pages/about_page.dart';
 import '../features/profile/pages/bili_account_page.dart';
 import '../features/profile/pages/dictionary_page.dart';
 import '../features/profile/pages/downloads_page.dart';
@@ -90,12 +89,6 @@ class AppRouter {
                   path: 'bili-account',
                   name: 'profile-bili-account',
                   builder: (context, state) => const BiliAccountPage(),
-                ),
-                // 9. 关于/版本
-                GoRoute(
-                  path: 'about',
-                  name: 'profile-about',
-                  builder: (context, state) => const AboutPage(),
                 ),
                 // 10. 听书统计
                 GoRoute(

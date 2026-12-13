@@ -59,8 +59,6 @@ class _StatsPageState extends State<StatsPage> {
     final readerActivity = context.watch<ReaderActivityStore>();
     final recent = _recentService().build();
     final entries = daos.playLogs.all();
-    final stats = ListenStats.fromEntries(entries);
-    final monthSec = StatsAgg.monthSec(entries);
     final trend = StatsAgg.dailyTrend(entries, days: _monthly ? 30 : 7);
     final trendTotalSec = trend.fold<int>(0, (s, e) => s + e.sec);
     final totalMin = (trendTotalSec / 60).round();
@@ -105,42 +103,52 @@ class _StatsPageState extends State<StatsPage> {
       body: ListView(
         padding: EdgeInsets.all(tokens.spaceMd),
         children: [
-          // ── KPI 三卡（今日卡已移除，小屏完整显示不出省略号）──────
-          Row(
-            children: [
-              for (final (i, kpi) in [
-                ('本周', ListenStats.formatDuration(stats.weekSec)),
-                ('本月', ListenStats.formatDuration(monthSec)),
-                ('累计', ListenStats.formatDuration(stats.totalSec)),
-              ].indexed) ...[
-                if (i > 0) SizedBox(width: tokens.spaceSm),
-                Expanded(
-                  child: KeleCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 12,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            kpi.$2,
-                            style: tokens.titleStyle.copyWith(fontSize: 16),
-                            maxLines: 1,
+          // ── 收听趋势（置顶；周 / 月切换 + 渐变柱状图）────────────
+          const SectionTitle('收听趋势'),
+          KeleCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                '$totalMin',
+                                style: tokens.titleStyle.copyWith(fontSize: 24),
+                              ),
+                              const SizedBox(width: 4),
+                              Text('分钟', style: tokens.captionStyle),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(kpi.$1, style: tokens.captionStyle),
-                      ],
+                          const SizedBox(height: 2),
+                          Text('日均 $avgMin 分钟', style: tokens.captionStyle),
+                        ],
+                      ),
                     ),
-                  ),
+                    SizedBox(width: tokens.spaceSm),
+                    _RangeToggle(
+                      monthly: _monthly,
+                      onChanged: (v) => setState(() => _monthly = v),
+                      tokens: tokens,
+                    ),
+                  ],
                 ),
+                SizedBox(height: tokens.spaceMd),
+                _TrendChart(trend: trend, monthly: _monthly, tokens: tokens),
+                SizedBox(height: tokens.spaceSm),
+                Text('每天收听时长（分钟）', style: tokens.captionStyle),
               ],
-            ],
+            ),
           ),
+
           SizedBox(height: tokens.spaceSm),
           // ── 阅读时长（本地书静读 / TTS 听书分开计数）────────────
           KeleCard(
@@ -243,52 +251,6 @@ class _StatsPageState extends State<StatsPage> {
                   color: tokens.hairlineColor,
                 ),
             ],
-
-          // ── 收听趋势（周 / 月切换 + 渐变柱状图）─────────────────
-          const SectionTitle('收听趋势'),
-          KeleCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                '$totalMin',
-                                style: tokens.titleStyle.copyWith(fontSize: 24),
-                              ),
-                              const SizedBox(width: 4),
-                              Text('分钟', style: tokens.captionStyle),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text('日均 $avgMin 分钟', style: tokens.captionStyle),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: tokens.spaceSm),
-                    _RangeToggle(
-                      monthly: _monthly,
-                      onChanged: (v) => setState(() => _monthly = v),
-                      tokens: tokens,
-                    ),
-                  ],
-                ),
-                SizedBox(height: tokens.spaceMd),
-                _TrendChart(trend: trend, monthly: _monthly, tokens: tokens),
-                SizedBox(height: tokens.spaceSm),
-                Text('每天收听时长（分钟）', style: tokens.captionStyle),
-              ],
-            ),
-          ),
 
           if (entries.isEmpty)
             Padding(

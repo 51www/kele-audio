@@ -110,13 +110,13 @@ void main() {
     expect(services.theme.preset, AppThemePreset.warmPaper);
 
     // ── 二级页：可达 + 返回 + 播放条显隐稳定 ────────────────────────
-    await scrollTo(tester, find.text('关于 / 版本'));
-    await tester.tap(find.text('关于 / 版本'));
+    // 关于/版本已并入设置页：我的页不再有独立入口
+    expect(find.text('关于 / 版本'), findsNothing);
+    await scrollTo(tester, find.text('设置'));
+    await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
-    expect(find.text('免责声明'), findsOneWidget);
-
-    await scrollTo(tester, find.text('版本与反馈'));
-    expect(find.text('版本与反馈'), findsOneWidget);
+    await scrollTo(tester, find.text('版本与更新'));
+    expect(find.text('版本与更新'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();

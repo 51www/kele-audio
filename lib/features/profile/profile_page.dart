@@ -136,13 +136,6 @@ class ProfilePage extends StatelessWidget {
                     stage: '',
                     onTap: () => context.push('/profile/settings'),
                   ),
-                  _divider(tokens),
-                  _EntryTile(
-                    icon: Icons.info_outline_rounded,
-                    label: '关于 / 版本',
-                    stage: '',
-                    onTap: () => context.push('/profile/about'),
-                  ),
                 ],
               ),
             ),

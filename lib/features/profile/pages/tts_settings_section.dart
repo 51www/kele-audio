@@ -25,6 +25,7 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
   bool _loadingVoices = false;
   bool _busy = false;
   String? _status;
+  late final TtsSettingsStore _store;
   late final TextEditingController _cookieController;
   final FocusNode _cookieFocus = FocusNode();
   bool _cookieObscured = true;
@@ -32,10 +33,10 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
   @override
   void initState() {
     super.initState();
-    _cookieController = TextEditingController(
-      text: context.read<TtsSettingsStore>().doubaoCookie,
-    );
-    context.read<TtsSettingsStore>().addListener(_onSettingsChanged);
+    // dispose 里不能再 context.read（此时元素已失活），提前持有引用。
+    _store = context.read<TtsSettingsStore>();
+    _cookieController = TextEditingController(text: _store.doubaoCookie);
+    _store.addListener(_onSettingsChanged);
     _loadSystemVoices();
   }
 
@@ -43,7 +44,7 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
   /// 同步过来，避免界面显示旧 Cookie、实际却用新 Cookie 的错位。
   void _onSettingsChanged() {
     if (!mounted || _cookieFocus.hasFocus) return;
-    final latest = context.read<TtsSettingsStore>().doubaoCookie;
+    final latest = _store.doubaoCookie;
     if (_cookieController.text != latest) {
       _cookieController.text = latest;
     }
@@ -51,7 +52,7 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
 
   @override
   void dispose() {
-    context.read<TtsSettingsStore>().removeListener(_onSettingsChanged);
+    _store.removeListener(_onSettingsChanged);
     _cookieController.dispose();
     _cookieFocus.dispose();
     super.dispose();
