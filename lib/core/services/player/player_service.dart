@@ -4,7 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 
+import '../../api/album_catalog.dart';
 import '../../api/album_source.dart';
+import '../../api/bili_play_source.dart';
+import '../../api/play_source.dart';
 import '../../api/play_url_service.dart';
 import '../../data/daos.dart';
 import '../../domain/album.dart';
@@ -44,6 +47,8 @@ class PlayerService extends ChangeNotifier
   PlayerService({
     required this.playUrl,
     required this.albumSource,
+    this.catalog,
+    PlaySource? playSource,
     required this.daos,
     required this.store,
     required this.prefs,
@@ -56,7 +61,13 @@ class PlayerService extends ChangeNotifier
     this.shelf,
     this.offline,
     this.arbiter,
-  })  : _focus = focus ?? AudioFocus.instance,
+  })  : playSource = playSource ??
+            BiliPlaySource(
+              albumSource: albumSource,
+              playUrl: playUrl,
+              log: log,
+            ),
+        _focus = focus ?? AudioFocus.instance,
         _media = media ?? NoopMediaBridge(),
         _engineFactory = engineFactory ?? createPlayerEngine {
     _rate = prefs.rate;
@@ -67,6 +78,14 @@ class PlayerService extends ChangeNotifier
 
   final PlayUrlService playUrl;
   final AlbumSource albumSource;
+
+  /// M11.2：专辑目录门面（B 站 / 苹果播客）。为空时退化为只走 [albumSource]，
+  /// 单测与旧调用方无需改动。
+  final AlbumCatalog? catalog;
+
+  /// M11.1：章节 → 可播地址的解析器。默认 B 站实现；苹果播客等其余内容源
+  /// 在 DI 处注入各自的实现，播放核心不再感知来源差异。
+  final PlaySource playSource;
   final Daos daos;
   final ProgressStore store;
   final PlayerPrefs prefs;
@@ -114,6 +133,10 @@ class PlayerService extends ChangeNotifier
   Album? _album;
   List<Chapter> _chapters = const [];
   int _index = -1;
+
+  /// 最近一次成功打开时的请求头：P-05 演练构造坏地址时复用，
+  /// 避免再向内容源要一次头（播客侧可能为 null）。
+  Map<String, String>? _lastHeaders;
 
   bool _loading = false;
   bool _playing = false;
@@ -375,11 +398,19 @@ class PlayerService extends ChangeNotifier
   }
 
   Future<List<Chapter>> _loadChapters(Album album) async {
-    final bundle = await albumSource.load(
-      id: album.id,
-      sourceType: album.sourceType,
-      categoryId: album.categoryId,
-    );
+    final bundle = catalog == null
+        ? await albumSource.load(
+            id: album.id,
+            sourceType: album.sourceType,
+            categoryId: album.categoryId,
+          )
+        : await catalog!.load(
+            id: album.id,
+            sourceType: album.sourceType,
+            source: album.source,
+            categoryId: album.categoryId,
+            cached: album,
+          );
     if (bundle.chapters.isNotEmpty) {
       await daos.albums.upsert(bundle.album);
       await daos.chapters.upsertAll(bundle.chapters);
@@ -420,14 +451,8 @@ class PlayerService extends ChangeNotifier
     final chapter = targetChapters[index];
     var opened = false;
     try {
+      // 源侧章节 id（B 站 = cid）：解析器可能补齐它，成功后回写章节。
       var cid = chapter.cid;
-      if (cid == 0) {
-        // 合集/系列章节：列表里没有 cid，播放前用 view/pagelist 补齐
-        cid = await albumSource.resolveCid(chapter);
-        if (cid == 0) throw StateError('章节地址解析失败（cid 为空）');
-      }
-      final bvid = chapter.bvid.isEmpty ? targetAlbum.bvid : chapter.bvid;
-      if (bvid.isEmpty) throw StateError('章节缺少 bvid，无法取址');
 
       // M8 离线缓存优先：已缓存章节直接用本地/blob 地址，不取网络流。
       final cachedUrl = offline?.cachedUrlFor(chapter.id) ?? Future.value();
@@ -446,26 +471,31 @@ class PlayerService extends ChangeNotifier
         if (offline?.onlyCached ?? false) {
           throw StateError('该章节未缓存（已开启「仅播放已缓存」）');
         }
-        final candidates = await playUrl.resolve(
-          bvid: bvid,
-          cid: cid,
+        // M11.1：取址交给内容源实现——B 站要补 cid 并带 UA/Referer，
+        // 播客等源直接返回直链与空头；播放核心不感知差异。
+        final plan = await playSource.resolve(
+          album: targetAlbum,
+          chapter: chapter,
           quality: _quality,
         );
+        cid = plan.cid;
         if (mySession != _session) return false;
 
-        for (var i = 0; i < candidates.length; i++) {
+        for (var i = 0; i < plan.candidates.length; i++) {
+          final candidate = plan.candidates[i];
           try {
             await engine.open(
-              url: candidates[i],
-              headers: playUrl.headersFor(bvid),
+              url: candidate.url,
+              headers: candidate.headers,
               autoplay: autoPlay,
               startAt: startAt,
             );
+            _lastHeaders = candidate.headers;
             opened = true;
             break;
           } catch (e) {
             _log('[open] 候选 $i 打开失败：$e');
-            if (i < candidates.length - 1) await engine.stop();
+            if (i < plan.candidates.length - 1) await engine.stop();
           }
         }
       }
@@ -791,25 +821,27 @@ class PlayerService extends ChangeNotifier
     notifyListeners();
 
     try {
-      final bvid = chapter.bvid.isEmpty ? album.bvid : chapter.bvid;
-      if (chapter.cid != 0) playUrl.invalidate(bvid, chapter.cid);
-      final candidates = await playUrl.resolve(
-        bvid: bvid,
-        cid: chapter.cid,
+      // 先作废本地地址缓存，再向内容源重新取址（B 站会强制回源）
+      playSource.invalidate(album: album, chapter: chapter);
+      final plan = await playSource.resolve(
+        album: album,
+        chapter: chapter,
         quality: _quality,
         forceRefresh: forceRefresh,
       );
       if (mySession != _session) return false;
 
       var opened = false;
-      for (var i = 0; i < candidates.length; i++) {
+      for (var i = 0; i < plan.candidates.length; i++) {
+        final candidate = plan.candidates[i];
         try {
           await engine.open(
-            url: candidates[i],
-            headers: playUrl.headersFor(bvid),
+            url: candidate.url,
+            headers: candidate.headers,
             autoplay: true,
             startAt: Duration(milliseconds: resumeMs),
           );
+          _lastHeaders = candidate.headers;
           opened = true;
           break;
         } catch (e) {
@@ -844,15 +876,14 @@ class PlayerService extends ChangeNotifier
   Future<void> debugExpireCurrentUrl() async {
     if (!hasSession || _album == null) return;
     final chapter = _chapters[_index];
-    final bvid = chapter.bvid.isEmpty ? _album!.bvid : chapter.bvid;
-    if (chapter.cid != 0) playUrl.invalidate(bvid, chapter.cid);
-    _log('[debug] 手动作废地址 $bvid/${chapter.cid}');
+    playSource.invalidate(album: _album!, chapter: chapter);
+    _log('[debug] 手动作废地址 ${chapter.id}');
     final broken =
         'https://0.0.0.0:1/expired-${DateTime.now().millisecondsSinceEpoch}.m4s';
     try {
       await engine.open(
         url: broken,
-        headers: playUrl.headersFor(bvid),
+        headers: _lastHeaders,
         autoplay: true,
         startAt: Duration.zero, // 保留 _lastKnown，交给 _recover 接回
       );

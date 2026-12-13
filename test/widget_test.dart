@@ -52,9 +52,23 @@ void main() {
     expect(find.byType(MiniPlayer), findsNothing); // 无播放内容 → 不显示播放条
 
     // M3：分类 chips 来自内容配置（assets/api/content_config.json）
-    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '播客', '英语听力']) {
+    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '电台', '英语听力']) {
       expect(find.text(label), findsOneWidget);
     }
+
+    // M11.2：搜索框右侧的「听书 / 播客」切换（默认听书，点击整页切播客）
+    expect(find.byTooltip('切换到播客'), findsOneWidget);
+    await tester.tap(find.byTooltip('切换到播客'));
+    await tester.pump();
+    expect(find.text('搜索播客节目、主播…'), findsOneWidget);
+    expect(find.text('按节目类型找'), findsOneWidget);
+    expect(find.text('热门'), findsOneWidget);
+    expect(find.byTooltip('切换到听书'), findsOneWidget);
+    // 切回听书：原来的分类与搜索文案原样回来（状态不被销毁）
+    await tester.tap(find.byTooltip('切换到听书'));
+    await tester.pump();
+    expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
+    expect(find.text('按类型找内容'), findsOneWidget);
 
     // flutter_test 环境 HTTP 被挡 → 发现页应展示错误态 + 重试（不白屏）
     expect(find.text('加载失败'), findsOneWidget);

@@ -8,19 +8,24 @@ import '../../app/di.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../core/api/discover_source.dart';
+import '../../core/api/podcast_source.dart';
 import '../../core/domain/album.dart';
 import 'album_list_row.dart';
 
 /// 搜索页（M8 / PRD §5.1）：WBI 关键词搜索 + 本地历史 + 分页加载。
 ///
 /// - `filterSearch` 口径：仅噪音词 + 60s 地板（用户主动意图优先，M8 决策）；
-/// - 支持外部预置关键词（编辑精选专题卡跳转 `/search?q=...`，自动执行搜索）；
-/// - 搜索历史存本地 KV（最近 10 条），可单删/清空。
+/// - 支持外部预置关键词（`/search?q=...`，自动执行搜索）；
+/// - 支持播客检索（`/search?src=apple`，M11.2）：同一页面、同一套历史记录，
+///   只把数据源换成苹果播客（cn + us 两区合并）。
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialKeyword = ''});
+  const SearchPage({super.key, this.initialKeyword = '', this.podcast = false});
 
-  /// 编辑精选专题跳转时预置的关键词（非空则自动搜索）。
+  /// 预置关键词（非空则自动搜索）。
   final String initialKeyword;
+
+  /// 是否检索播客（发现页处于播客形态时进入本页）。
+  final bool podcast;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -119,12 +124,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _fetch({required bool reset}) async {
-    final discover = context.read<DiscoverSource>();
     try {
-      final res = await discover.searchAlbums(
-        keyword: _keyword,
-        page: reset ? 1 : _page + 1,
-      );
+      final res = await _query(reset: reset);
       if (!mounted) return;
       setState(() {
         if (reset) _items.clear();
@@ -143,6 +144,19 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  /// 取一页结果：播客走苹果接口（cn+us 合并，无分页），听书走 B 站搜索。
+  Future<DiscoverPageData> _query({required bool reset}) async {
+    if (widget.podcast) {
+      final p = await context.read<PodcastSource>().search(_keyword);
+      // 播客没有翻页（一次给够），统一成同一结构避免上层分叉
+      return DiscoverPageData(items: p.items, hasMore: false, page: 1);
+    }
+    return context.read<DiscoverSource>().searchAlbums(
+      keyword: _keyword,
+      page: reset ? 1 : _page + 1,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
@@ -158,7 +172,7 @@ class _SearchPageState extends State<SearchPage> {
             textInputAction: TextInputAction.search,
             onSubmitted: _search,
             decoration: InputDecoration(
-              hintText: '搜专辑 / 关键词',
+              hintText: widget.podcast ? '搜播客节目 / 主播' : '搜专辑 / 关键词',
               isDense: true,
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               border: OutlineInputBorder(
@@ -188,10 +202,12 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildIdle(AppTokens tokens, ColorScheme scheme) {
     if (_history.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.search_rounded,
         title: '搜点什么吧',
-        message: '输入关键词找想听的专辑，支持有声书 / 相声 / 评书 / 音乐等。',
+        message: widget.podcast
+            ? '输入关键词找播客节目，中英区一起搜（科技 / 商业 / 英语学习等）。'
+            : '输入关键词找想听的专辑，支持有声书 / 相声 / 评书 / 音乐等。',
       );
     }
     return ListView(
@@ -246,7 +262,9 @@ class _SearchPageState extends State<SearchPage> {
       return EmptyState(
         icon: Icons.search_off_rounded,
         title: '没有找到相关内容',
-        message: '换个关键词试试，比如「三体有声书」「单田芳」。',
+        message: widget.podcast
+            ? '换个关键词试试，比如「商业」「英语听力」「故事」。'
+            : '换个关键词试试，比如「三体有声书」「单田芳」。',
       );
     }
     return ListView.builder(

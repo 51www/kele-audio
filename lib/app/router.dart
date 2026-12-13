@@ -140,6 +140,8 @@ class AppRouter {
         name: 'search',
         builder: (context, state) => SearchPage(
           initialKeyword: state.uri.queryParameters['q'] ?? '',
+          // 发现页在播客形态时带 `?src=apple`：同页面换数据源
+          podcast: state.uri.queryParameters['src'] == 'apple',
         ),
       ),
       // 13. 本地书阅读页（M9.1 占位，M9.2 接入 foliate-js）

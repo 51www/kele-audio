@@ -66,7 +66,7 @@
     },
     {
       "category_id": "boke",
-      "name": "播客",
+      "name": "电台",
       "mode": "adult",
       "filter": "plain",
       "min_duration_sec": 300,

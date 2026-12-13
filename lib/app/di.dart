@@ -3,12 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/api/api_config.dart';
+import '../core/api/album_catalog.dart';
 import '../core/api/album_source.dart';
+import '../core/api/apple_play_source.dart';
+import '../core/api/bili_play_source.dart';
 import '../core/api/bili_client.dart';
 import '../core/api/content_config.dart';
 import '../core/api/discover_source.dart';
 import '../core/api/key_value_store.dart';
+import '../core/api/play_source_router.dart';
 import '../core/api/play_url_service.dart';
+import '../core/api/podcast_source.dart';
 import '../core/api/prefs_kv_store.dart';
 import '../core/api/subtitle_source.dart';
 import '../core/api/up_profile_source.dart';
@@ -61,6 +66,8 @@ class AppServices {
     required this.miniPlayer,
     required this.playUrl,
     required this.albums,
+    required this.podcasts,
+    required this.catalog,
     required this.subtitle,
     required this.discover,
     required this.discoverCache,
@@ -105,6 +112,12 @@ class AppServices {
 
   /// 章节来源（多 P / 合集系列）
   final AlbumSource albums;
+
+  /// 苹果播客内容源（榜单 / 搜索 / 节目 + 单集 / 直链）
+  final PodcastSource podcasts;
+
+  /// 专辑目录门面：按专辑来源分发到 [albums] 或 [podcasts]
+  final AlbumCatalog catalog;
 
   /// 字幕（文稿）来源：内存缓存、失败回落空列表，不落库
   final SubtitleSource subtitle;
@@ -224,6 +237,8 @@ class AppServices {
     await shelf.ensure();
     final playUrl = PlayUrlService(client: client, config: config, log: _log);
     final albums = AlbumSource(client: client, config: config, log: _log);
+    final podcasts = PodcastSource(kv: kv, log: _log);
+    final catalog = AlbumCatalog(bili: albums, podcast: podcasts, log: _log);
     final subtitle = SubtitleSource(client: client, config: config, log: _log);
     final discover = DiscoverSource(
       client: client,
@@ -284,6 +299,16 @@ class AppServices {
     final player = PlayerService(
       playUrl: playUrl,
       albumSource: albums,
+      catalog: catalog,
+      playSource: PlaySourceRouter(
+        bili: BiliPlaySource(
+          albumSource: albums,
+          playUrl: playUrl,
+          log: _log,
+        ),
+        apple: ApplePlaySource(podcasts: podcasts, log: _log),
+        log: _log,
+      ),
       daos: daos,
       store: progress,
       prefs: prefs,
@@ -382,6 +407,8 @@ class AppServices {
       miniPlayer: miniPlayer,
       playUrl: playUrl,
       albums: albums,
+      podcasts: podcasts,
+      catalog: catalog,
       subtitle: subtitle,
       discover: discover,
       discoverCache: discoverCache,
