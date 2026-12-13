@@ -36,6 +36,7 @@ class PodcastChannel {
     required this.name,
     this.keywords = const [],
     this.chart = false,
+    this.genre = 0,
   });
 
   final String id;
@@ -46,6 +47,10 @@ class PodcastChannel {
 
   /// 是否用苹果官方榜单（「热门」频道）。
   final bool chart;
+
+  /// 苹果类型榜单的 genre id（如商业 1321、科技 1318）。
+  /// >0 时该频道改用「类型榜单 top100」，内容比关键词搜索全得多。
+  final int genre;
 
   /// 内置频道列表。
   ///
@@ -58,21 +63,25 @@ class PodcastChannel {
     PodcastChannel(
       id: 'pod_business',
       name: '商业财经',
+      genre: 1321, // Business
       keywords: ['商业', '财经', '投资', '创业'],
     ),
     PodcastChannel(
       id: 'pod_story',
       name: '故事人文',
+      genre: 1324, // Society & Culture
       keywords: ['故事', '人文', '历史', '读书'],
     ),
     PodcastChannel(
       id: 'pod_tech',
       name: '科技',
+      genre: 1318, // Technology
       keywords: ['科技', '互联网', '编程', '人工智能'],
     ),
     PodcastChannel(
       id: 'pod_english',
       name: '英语学习',
+      genre: 1304, // Education（国内英语节目多落在这个榜单里）
       keywords: ['英语听力', '英语口语', '雅思', 'English learning'],
     ),
   ];
@@ -170,8 +179,25 @@ class PodcastSource {
       return PodcastPageData(items: const [], hasMore: false, page: page);
     }
     if (channel.chart) {
-      final items = await _chart('cn', 60, channel.id);
+      final items = await _chart('cn', 100, channel.id);
       return PodcastPageData(items: items, hasMore: false, page: 1);
+    }
+    // 有基因的频道：先取官方类型榜单 top100（权威、量大），
+    // 再补一轮关键词搜索（榜单漏掉的垂类节目），合并去重。
+    if (channel.genre > 0) {
+      List<Album> chart = const [];
+      try {
+        chart = await _genreChart('cn', 100, channel.id, channel.genre);
+      } catch (e) {
+        _log('[podcast] genre chart ${channel.genre} failed: $e');
+      }
+      final lists = await Future.wait([
+        for (final kw in channel.keywords) _searchOne(kw, 'cn', channel.id),
+      ]);
+      final items = _dedupe([...chart, ...lists.expand((e) => e)]);
+      if (items.isNotEmpty) {
+        return PodcastPageData(items: items, hasMore: false, page: 1);
+      }
     }
     final lists = await Future.wait([
       for (final kw in channel.keywords) _searchOne(kw, 'cn', channel.id),
@@ -353,6 +379,34 @@ class PodcastSource {
     throw StateError('播客榜单加载失败：$lastError');
   }
 
+  /// 类型榜单：`itunes.apple.com/{country}/rss/toppodcasts/limit=100/genre={id}/json`
+  ///
+  /// 实测比 marketingtools 稳（0.4~1s 返回，稳定 100 条），且支持 genre，
+  /// 是「某个分类有多少节目」能拿到的最全口径——苹果没有提供全库列表接口。
+  Future<List<Album>> _genreChart(
+    String country,
+    int limit,
+    String channelId,
+    int genre,
+  ) async {
+    final data = await _get(
+      'https://itunes.apple.com/$country/rss/toppodcasts/limit=$limit/genre=$genre/json',
+      const <String, dynamic>{},
+      receiveTimeout: const Duration(seconds: 15),
+    );
+    final rawEntry = _asMap(_asMap(data)?['feed'])?['entry'];
+    final entries = rawEntry is List ? rawEntry : [rawEntry];
+    final items = [
+      for (final raw in entries)
+        if (_asMap(raw) != null)
+          _albumFromLegacyChart(_asMap(raw)!, country, channelId),
+    ].where((a) => a.id != 'apple:show:0').toList();
+    if (items.isEmpty) {
+      throw StateError('类型榜单 $genre 返回空');
+    }
+    return items;
+  }
+
   /// 旧版 RSS 榜单条目 → [Album]（`im:` 前缀的命名空间字段）。
   Album _albumFromLegacyChart(
     Map<String, dynamic> m,
@@ -391,7 +445,7 @@ class PodcastSource {
         'entity': 'podcast',
         'term': keyword,
         'country': country,
-        'limit': 25,
+        'limit': 100,
       });
       final results = _asMap(data)?['results'];
       if (results is! List) return const [];
