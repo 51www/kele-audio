@@ -47,68 +47,89 @@ class _PlayerPageState extends State<PlayerPage> {
     final showTranscript = _showTranscript && !isPodcast;
 
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            // ── 顶部极简栏：收起 + 章节进度（无标题栏，把注意力留给封面） ──
-            _PlayerTopBar(player: player),
-            Expanded(
-              child: !player.hasSession
-                  // 「播放全部」先跳转后装载：装载完成前会话尚未提交，
-                  // 此时呈现装载态而非空闲态，避免页面跳转后闪过空态
-                  ? (player.loading ? const _LoadingView() : const _IdleView())
-                  : Column(
-                      children: [
-                        // ── 睡眠定时：开启后顶部居中显示剩余时间 ──────────
-                        if (player.hasSleepTimer || player.stopAtChapterEnd)
-                          _SleepCountdown(player: player),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 液态玻璃的底：封面大幅模糊 + 主题色薄纱，玻璃才有东西可折射
+          _LiquidBackdrop(
+            coverUrl: album?.coverUrl,
+            showArtwork: player.hasSession && !showTranscript,
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                // ── 顶部极简栏：收起 + 章节进度（无标题栏，注意力留给封面） ──
+                _PlayerTopBar(player: player),
+                Expanded(
+                  child: !player.hasSession
+                      // 「播放全部」先跳转后装载：装载完成前会话尚未提交，
+                      // 此时呈现装载态而非空闲态，避免页面跳转后闪过空态
+                      ? (player.loading
+                            ? const _LoadingView()
+                            : const _IdleView())
+                      : Column(
+                          children: [
+                            // ── 睡眠定时：开启后顶部居中显示剩余时间 ────────
+                            if (player.hasSleepTimer || player.stopAtChapterEnd)
+                              _SleepCountdown(player: player),
 
-                        // ── 上区：封面（默认）⇄ 文稿 ─────────────────────
-                        Expanded(
-                          child: showTranscript
-                              ? _TranscriptView(player: player)
-                              : _TrackPane(player: player, album: album),
-                        ),
-
-                        // ── 进度 + 传输控件：直接落在背景上，不加大色块 ────
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.spaceLg,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _ProgressBar(player: player),
-                              SizedBox(height: tokens.spaceXs),
-                              _TransportBar(player: player),
-                            ],
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceMd),
-
-                        // ── 底部工具栏：一块雾面玻璃浮层，图标 + 小字 ──────
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            tokens.spaceMd,
-                            0,
-                            tokens.spaceMd,
-                            tokens.spaceSm,
-                          ),
-                          child: _ActionDock(
-                            player: player,
-                            album: album,
-                            isPodcast: isPodcast,
-                            showTranscript: showTranscript,
-                            onToggleTranscript: () => setState(
-                              () => _showTranscript = !_showTranscript,
+                            // ── 上区：封面（默认）⇄ 文稿 ──────────────────
+                            Expanded(
+                              child: showTranscript
+                                  ? _TranscriptView(player: player)
+                                  : _TrackPane(player: player, album: album),
                             ),
-                          ),
+
+                            // ── 进度 + 传输：一块玻璃面板（进度上、控制下） ──
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                              ),
+                              child: GlassPanel(
+                                radius: 24,
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  8,
+                                  14,
+                                  12,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _ProgressBar(player: player),
+                                    SizedBox(height: tokens.spaceXs),
+                                    _TransportBar(player: player),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: tokens.spaceMd),
+
+                            // ── 底部工具栏：一块雾面玻璃浮层，图标 + 小字 ──
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                tokens.spaceMd,
+                                0,
+                                tokens.spaceMd,
+                                tokens.spaceSm,
+                              ),
+                              child: _ActionDock(
+                                player: player,
+                                album: album,
+                                isPodcast: isPodcast,
+                                showTranscript: showTranscript,
+                                onToggleTranscript: () => setState(
+                                  () => _showTranscript = !_showTranscript,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -658,6 +679,76 @@ class _SleepOption extends StatelessWidget {
   }
 }
 
+/// 播放页底：封面大幅模糊 + 主题色薄纱。
+///
+/// 液态玻璃成立的前提是「背后有内容」：拿专辑封面做全屏虚化，
+/// 再盖一层 surface 薄纱压住花哨度，保证墨色文字在任何封面上都读得清。
+/// 封面缺失/拉取失败（Web 常见）时只剩主题渐变，不影响可读性。
+class _LiquidBackdrop extends StatelessWidget {
+  const _LiquidBackdrop({required this.coverUrl, required this.showArtwork});
+
+  final String? coverUrl;
+
+  /// 只看封面时铺图片；切到文稿视图就退回纯渐变，避免文字压花纹
+  final bool showArtwork;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final url = coverUrl ?? '';
+    final withArt = showArtwork && url.isNotEmpty;
+    // 深色主题下薄纱要更厚：黑色压亮色封面容易发浊，压深反而更干净
+    final dark = scheme.brightness == Brightness.dark;
+    final veil = dark ? [0.74, 0.82, 0.90] : [0.52, 0.62, 0.78];
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(gradient: tokens.cardGradient),
+        ),
+        if (withArt)
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+            child: Builder(
+              builder: (context) {
+                final art = Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  // 失败即静默退回渐变（不抛错、不占位）
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                );
+                if (!dark) return art;
+                // 深色底上去饱和：亮色封面在近黑背景里会发灰绿，抽掉饱和度才干净
+                return ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                    Color(0xFF808080),
+                    BlendMode.saturation,
+                  ),
+                  child: art,
+                );
+              },
+            ),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                scheme.surface.withValues(alpha: withArt ? veil[0] : 1.0),
+                scheme.surface.withValues(alpha: withArt ? veil[1] : 1.0),
+                scheme.surface.withValues(alpha: withArt ? veil[2] : 1.0),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 顶部极简栏：左侧收起、中间「第 x / y 章」，右侧只有 debug 构建的演练菜单。
 class _PlayerTopBar extends StatelessWidget {
   const _PlayerTopBar({required this.player});
@@ -744,7 +835,7 @@ class _TrackPane extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final coverSize = math
-            .min(constraints.maxWidth * 0.72, constraints.maxHeight * 0.62)
+            .min(constraints.maxWidth * 0.82, constraints.maxHeight * 0.60)
             .clamp(140.0, 300.0)
             .toDouble();
         return SingleChildScrollView(
