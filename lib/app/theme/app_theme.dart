@@ -99,8 +99,9 @@ class AppTheme {
         selectedColor: scheme.primary.withValues(alpha: 0.14),
         labelStyle: tokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
         side: BorderSide(color: tokens.hairlineColor),
+        // 雾面极简：标签用 12 圆角的圆角矩形，不用胶囊
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusPill),
+          borderRadius: BorderRadius.circular(12),
         ),
         showCheckmark: false,
       ),
@@ -121,6 +122,21 @@ class AppTheme {
           ),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          // 统一 14 圆角：不用胶囊/正圆，和玻璃面板的几何语言一致
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
+          ),
+          textStyle: tokens.bodyStyle.copyWith(
+            fontWeight: FontWeight.w700,
+            color: scheme.onPrimary,
+          ),
+        ),
+      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: scheme.primary,
@@ -128,7 +144,7 @@ class AppTheme {
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
           ),
           textStyle: tokens.bodyStyle.copyWith(
             fontWeight: FontWeight.w700,
@@ -142,7 +158,7 @@ class AppTheme {
           side: BorderSide(color: tokens.hairlineColor),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
           ),
           textStyle: tokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
         ),

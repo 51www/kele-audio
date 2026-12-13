@@ -1215,7 +1215,8 @@ class _CoverBadge extends StatelessWidget {
   }
 }
 
-/// 播客角标：话筒图标；有新集时在右侧叠一个数字圆点（>9 显示 9+）。
+/// 播客角标：「播客」图标（与发现页切换按钮同一符号，不用话筒）；
+/// 有新集时在右侧叠一个数字标签（>9 显示 9+）。
 class _PodcastBadge extends StatelessWidget {
   const _PodcastBadge({required this.newCount});
 
@@ -1236,7 +1237,7 @@ class _PodcastBadge extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
             ),
             child: Icon(
-              Icons.mic_rounded,
+              Icons.podcasts_rounded,
               size: 12,
               color: scheme.onSurface,
             ),

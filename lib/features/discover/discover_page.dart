@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/di.dart';
 import '../../app/theme/app_tokens.dart';
+import '../../app/widgets/glass_panel.dart';
 import '../../app/theme/theme_controller.dart';
 import '../../core/api/content_config.dart';
 import '../../core/api/podcast_source.dart';
@@ -175,12 +176,15 @@ class _DiscoverPageState extends State<DiscoverPage> {
   ///   两者同高、间距 10、按钮 44×44 保证触控面积；
   /// - 按钮兼作状态指示：听书＝耳机（低对比度）；播客＝话筒＋主题色浅底；
   /// - 点击整页切换（placeholder、分类行、信息流一起换），不做下拉菜单。
-  Widget _buildSearchEntry(
+Widget _buildSearchEntry(
     BuildContext context,
     AppTokens tokens,
     ColorScheme scheme, {
     required bool showToggle,
   }) {
+    // 雾面极简：搜索条是一块圆角矩形玻璃（16 圆角），右侧切换按钮同为
+    // 玻璃方块（14 圆角），两者共用白色 6% 填充 + 1px 亮边；
+    // 不用胶囊/正圆，避免和「录音」「播放」类按钮混淆。
     return Padding(
       padding: EdgeInsets.fromLTRB(
         tokens.spaceMd,
@@ -191,36 +195,39 @@ class _DiscoverPageState extends State<DiscoverPage> {
       child: Row(
         children: [
           Expanded(
-            child: Material(
-              color: scheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(tokens.radiusPill),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
-                onTap: () => context.push(
-                  _isPodcast ? '/search?src=apple' : '/search',
-                ),
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(tokens.radiusPill),
-                    border: Border.all(color: tokens.hairlineColor),
+            child: GlassPanel(
+              radius: 16,
+              blur: 20,
+              shadow: false,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => context.push(
+                    _isPodcast ? '/search?src=apple' : '/search',
                   ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.search_rounded, size: 22, color: tokens.onHairline),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _isPodcast
-                              ? '搜索播客节目、主播…'
-                              : '搜索有声书、相声、播单…',
-                          style: tokens.captionStyle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                  child: SizedBox(
+                    height: 46,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        children: [
+                          Icon(Icons.search_rounded,
+                              size: 21, color: tokens.onHairline),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _isPodcast
+                                  ? '搜索播客节目、主播…'
+                                  : '搜索有声书、相声、播单…',
+                              style: tokens.captionStyle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -313,14 +320,14 @@ class _ChipRow extends StatelessWidget {
         itemBuilder: (context, i) {
           final selected = i == selectedIndex;
           return InkWell(
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => onSelect(i),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
                 color: selected ? scheme.primary : scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: selected ? scheme.primary : tokens.hairlineColor,
                 ),
@@ -340,7 +347,11 @@ class _ChipRow extends StatelessWidget {
   }
 }
 
-/// 搜索框右侧的形态切换按钮（44×44 触控区，不做文字，只用图标与底色示意）。
+/// 搜索框右侧的形态切换按钮（46×46 玻璃方块，14 圆角）。
+///
+/// 语义：听书＝耳机；播客＝「播客」图标（同心电波 + 中心点）。
+/// **刻意不用话筒**——话筒是「录音/说话」的通用符号，放在这里容易
+/// 被误读成「点一下开始录音」。切到播客后按钮加主色浅染 + 主色图标。
 class _ModeSwitchButton extends StatelessWidget {
   const _ModeSwitchButton({required this.podcast, required this.onTap});
 
@@ -352,34 +363,30 @@ class _ModeSwitchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(14);
     return Tooltip(
       message: podcast ? '切换到听书' : '切换到播客',
       child: Semantics(
         button: true,
         label: podcast ? '当前为播客，点击切回听书' : '当前为听书，点击切换到播客',
-        child: Material(
-          color: podcast
-              ? scheme.primary.withValues(alpha: 0.12)
-              : scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(tokens.radiusMd),
-            onTap: onTap,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(tokens.radiusMd),
-                border: Border.all(
-                  color: podcast
-                      ? scheme.primary.withValues(alpha: 0.35)
-                      : tokens.hairlineColor,
+        child: GlassPanel(
+          radius: 14,
+          blur: 20,
+          shadow: false,
+          tint: podcast ? scheme.primary.withValues(alpha: 0.14) : null,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: onTap,
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: Icon(
+                  podcast ? Icons.podcasts_rounded : Icons.headphones_rounded,
+                  size: 20,
+                  color: podcast ? scheme.primary : tokens.onHairline,
                 ),
-              ),
-              child: Icon(
-                podcast ? Icons.mic_rounded : Icons.headphones_rounded,
-                size: 20,
-                color: podcast ? scheme.primary : tokens.onHairline,
               ),
             ),
           ),

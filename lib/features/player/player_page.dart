@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_tokens.dart';
+import '../../app/widgets/glass_panel.dart';
 import '../../core/api/subtitle_source.dart';
 import '../../core/domain/album.dart';
 import '../../core/services/offline/offline_cache_service.dart';
@@ -103,57 +104,68 @@ class _PlayerPageState extends State<PlayerPage> {
                           : _CoverPane(player: player, album: album),
                     ),
 
-                    // ── 拇指区：功能图标带 → 进度条 → 传输控件，整体贴近页面下部 ──
-                    _ControlBand(
-                      player: player,
-                      album: album,
-                      showTranscript: showTranscript,
-                      onToggleTranscript: () => setState(
-                        () => _showTranscript = !_showTranscript,
-                      ),
-                    ),
-                    SizedBox(height: tokens.spaceMd),
+                                        // ── 拇指区：图标带 + 进度 + 传输控件统一收进一块雾面玻璃面板，
+                    // 面板只做「浮起一层」的暗示，不抢封面和文字的注意力。
+                    GlassPanel(
+                      radius: 24,
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ControlBand(
+                            player: player,
+                            album: album,
+                            showTranscript: showTranscript,
+                            onToggleTranscript: () => setState(
+                              () => _showTranscript = !_showTranscript,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceMd),
 
-                    // 进度条：位置更新走 positionTick（独立刷新，不整页重建）
-                    _ProgressBar(player: player),
-                    SizedBox(height: tokens.spaceSm),
+                          // 进度条：位置更新走 positionTick（独立刷新，不整页重建）
+                          _ProgressBar(player: player),
+                          SizedBox(height: tokens.spaceSm),
 
-                    // 传输控件：倍速（左）| 上一章/播放/下一章 | 章节（右），
-                    // 参考同类产品播放页，常用功能贴拇指区两侧
-                    Row(
-                      children: [
-                        _SpeedLabel(player: player),
-                        Expanded(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          // 传输控件：倍速（左）| 上一章/播放/下一章 | 章节（右），
+                          // 参考同类产品播放页，常用功能贴拇指区两侧
+                          Row(
                             children: [
-                              IconButton(
-                                onPressed: player.hasPrev
-                                    ? player.previous
-                                    : null,
-                                icon: const Icon(Icons.skip_previous_rounded),
-                                iconSize: 34,
+                              _SpeedLabel(player: player),
+                              Expanded(
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    IconButton(
+                                      onPressed: player.hasPrev
+                                          ? player.previous
+                                          : null,
+                                      icon: const Icon(Icons.skip_previous_rounded),
+                                      iconSize: 34,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _PlayButton(player: player),
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                      onPressed: player.hasNext ? player.next : null,
+                                      icon: const Icon(Icons.skip_next_rounded),
+                                      iconSize: 34,
+                                    ),
+                                  ],
+                                ),
                               ),
-                              const SizedBox(width: 8),
-                              _PlayButton(player: player),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                onPressed: player.hasNext ? player.next : null,
-                                icon: const Icon(Icons.skip_next_rounded),
-                                iconSize: 34,
+                              _IconAction(
+                                icon: Icons.toc_rounded,
+                                tooltip: '章节目录（${player.chapters.length}）',
+                                onTap: () =>
+                                    _PlayerPageState._showChapterSheet(context, player),
                               ),
                             ],
                           ),
-                        ),
-                        _IconAction(
-                          icon: Icons.toc_rounded,
-                          tooltip: '章节目录（${player.chapters.length}）',
-                          onTap: () =>
-                              _PlayerPageState._showChapterSheet(context, player),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    SizedBox(height: tokens.spaceMd),
+                    // 玻璃面板与屏幕底部留一口气，不贴着 home 指示条
+                    SizedBox(height: tokens.spaceLg),
                   ],
                 ),
               ),
@@ -583,7 +595,7 @@ class _SleepCountdown extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
             color: scheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -623,7 +635,7 @@ class _SleepStatusPill extends StatelessWidget {
         color: on
             ? scheme.primary.withValues(alpha: 0.12)
             : scheme.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(tokens.radiusPill),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
         _sleepStatusText(player),
@@ -1211,7 +1223,10 @@ class _PlayButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.all(0),
         minimumSize: const Size(72, 72),
-        shape: const CircleBorder(),
+        // 雾面极简：主按钮用 22 圆角的圆角方形，不用正圆
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+        ),
       ),
       onPressed: busy ? null : player.toggle,
       child: busy

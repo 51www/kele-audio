@@ -17,6 +17,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.radiusMd,
     required this.radiusLg,
     required this.radiusPill,
+    required this.radiusGlass,
+    required this.glassBlur,
+    required this.glassFill,
+    required this.glassBorder,
     required this.spaceXs,
     required this.spaceSm,
     required this.spaceMd,
@@ -39,6 +43,18 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final double radiusMd;
   final double radiusLg;
   final double radiusPill;
+
+  /// 毛玻璃面板圆角（雾面极简皮肤：面板一律圆角矩形，不用正圆）
+  final double radiusGlass;
+
+  /// 毛玻璃背景模糊 sigma
+  final double glassBlur;
+
+  /// 毛玻璃填充色（深色主题为白色低透明度，亮色主题为白色高透明）
+  final Color glassFill;
+
+  /// 毛玻璃 1px 描边
+  final Color glassBorder;
 
   // 间距（4 基准）
   final double spaceXs;
@@ -70,6 +86,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
         radiusMd: 14,
         radiusLg: 20,
         radiusPill: 999,
+        radiusGlass: 20,
+        glassBlur: 24,
+        glassFill: p.isDark
+            ? const Color(0x0FFFFFFF) // white 6%
+            : const Color(0x9EFFFFFF), // white 62%
+        glassBorder: p.isDark
+            ? const Color(0x1AFFFFFF) // white 10%
+            : const Color(0xE6FFFFFF), // white 90%
         spaceXs: 4,
         spaceSm: 8,
         spaceMd: 16,
@@ -134,6 +158,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     double? radiusMd,
     double? radiusLg,
     double? radiusPill,
+    double? radiusGlass,
+    double? glassBlur,
+    Color? glassFill,
+    Color? glassBorder,
     double? spaceXs,
     double? spaceSm,
     double? spaceMd,
@@ -155,6 +183,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
         radiusMd: radiusMd ?? this.radiusMd,
         radiusLg: radiusLg ?? this.radiusLg,
         radiusPill: radiusPill ?? this.radiusPill,
+        radiusGlass: radiusGlass ?? this.radiusGlass,
+        glassBlur: glassBlur ?? this.glassBlur,
+        glassFill: glassFill ?? this.glassFill,
+        glassBorder: glassBorder ?? this.glassBorder,
         spaceXs: spaceXs ?? this.spaceXs,
         spaceSm: spaceSm ?? this.spaceSm,
         spaceMd: spaceMd ?? this.spaceMd,
@@ -180,6 +212,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
       radiusMd: radiusMd,
       radiusLg: radiusLg,
       radiusPill: radiusPill,
+      radiusGlass: radiusGlass,
+      glassBlur: glassBlur,
+      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
+      glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
       spaceXs: spaceXs,
       spaceSm: spaceSm,
       spaceMd: spaceMd,

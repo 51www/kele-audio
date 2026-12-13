@@ -176,7 +176,7 @@ class _SearchPageState extends State<SearchPage> {
               isDense: true,
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
+                borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
               ),
               filled: true,

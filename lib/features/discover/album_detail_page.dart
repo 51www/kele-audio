@@ -629,10 +629,11 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 }
 
-/// 圆形副行动按钮：52×52、图标 + tooltip，激活态用主色浅底。
+/// 副行动按钮：52×52 圆角方形（16 圆角）、图标 + tooltip，激活态用主色浅底。
 ///
 /// 详情页只有「播放」值得做成通栏主按钮；收藏/整本缓存属于低频次动作，
 /// 收成图标按钮既省首屏空间，也让页面的行动层级更清楚。
+/// 形状用圆角方形而非正圆——雾面极简皮肤里所有控件共用同一套圆角语言。
 class _RoundAction extends StatelessWidget {
   const _RoundAction({
     required this.icon,
@@ -651,21 +652,23 @@ class _RoundAction extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
     final enabled = onTap != null;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(
+        color: active
+            ? scheme.primary.withValues(alpha: 0.32)
+            : tokens.hairlineColor,
+      ),
+    );
     return Tooltip(
       message: tooltip,
       child: Material(
         color: active
             ? scheme.primary.withValues(alpha: 0.14)
             : scheme.surfaceContainer,
-        shape: CircleBorder(
-          side: BorderSide(
-            color: active
-                ? scheme.primary.withValues(alpha: 0.32)
-                : tokens.hairlineColor,
-          ),
-        ),
+        shape: shape,
         child: InkWell(
-          customBorder: const CircleBorder(),
+          customBorder: shape,
           onTap: onTap,
           child: SizedBox(
             width: 52,

@@ -217,7 +217,8 @@ class EmptyState extends StatelessWidget {
                   height: 72,
                   decoration: BoxDecoration(
                     color: scheme.onSurface.withValues(alpha: 0.06),
-                    shape: BoxShape.circle,
+                    // 雾面极简：占位块用 20 圆角方形，与玻璃面板同一几何语言
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: Icon(icon, size: 34, color: scheme.onSurfaceVariant),
                 ),

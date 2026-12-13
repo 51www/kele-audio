@@ -146,24 +146,25 @@ class ThemePalette {
     onError: Color(0xFFFFFFFF),
   );
 
-  // ── 主题6：静夜墨灰·极简夜用（Graphite Night）────────────────────
-  // 石墨深灰近单色，纯靠明度分层；雾感鼠尾草绿 + 藕粉微点缀，克制安静。
+  // ── 主题6：静夜墨灰·雾面极简夜用（Frosted Night）──────────────────
+  // 近黑炭底（#0F1113）+ 中性灰面板：层与层之间只靠 3~4% 的明度和
+  // 毛玻璃描边区分，饱和色只留给状态（薄荷绿），克制、安静、夜里不刺眼。
   static const ThemePalette inkNight = ThemePalette(
     isDark: true,
-    page: Color(0xFF2F3133), // 石墨深灰
-    cardTop: Color(0xFF3D4043), // 中性灰面板
-    cardBottom: Color(0xFF36393B),
-    hairline: Color(0xFF4C5053),
-    ink: Color(0xFFF1F3F4), // 冷白
-    inkSoft: Color(0xFFC3C8CB),
-    inkWeak: Color(0xFFABB2B6),
-    primary: Color(0xFF8FBFA3), // 雾感鼠尾草绿
-    onPrimary: Color(0xFF14261C),
-    secondary: Color(0xFFD6A3AC), // 藕粉
+    page: Color(0xFF0F1113), // 近黑炭底
+    cardTop: Color(0xFF181B1D), // 中性灰面板（比底色亮一档即可）
+    cardBottom: Color(0xFF141618),
+    hairline: Color(0xFF2A2E31), // 发丝线
+    ink: Color(0xFFF2F4F5), // 冷白
+    inkSoft: Color(0xFFC0C6CA),
+    inkWeak: Color(0xFF98A1A6),
+    primary: Color(0xFF9ED8B4), // 薄荷绿：只作状态色/强调色
+    onPrimary: Color(0xFF0E2118),
+    secondary: Color(0xFFD3A6AE), // 藕粉（次级状态）
     onSecondary: Color(0xFF2B1518),
-    accentTop: Color(0xFFA8D0B8), // 鼠尾草绿渐变
+    accentTop: Color(0xFFA8D0B8), // 薄荷渐变
     accentBottom: Color(0xFF7FAE93),
-    onAccent: Color(0xFF14261C),
+    onAccent: Color(0xFF0E2118),
     error: Color(0xFFFF8C82), // 深底上的珊瑚红（提亮保可读）
     onError: Color(0xFF2A0F0C),
   );
