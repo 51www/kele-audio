@@ -40,6 +40,11 @@ class _PlayerPageState extends State<PlayerPage> {
     final player = context.watch<PlayerService>();
     final album = player.album;
 
+    // 播客（苹果源）没有可拉取的文稿，也没有离线缓存：
+    // 上区强制封面，图标带里「文稿 / 缓存」两个入口整体不渲染。
+    final isPodcast = album?.source == ContentSource.apple;
+    final showTranscript = _showTranscript && !isPodcast;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('播放'),
@@ -93,7 +98,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     // ── 上区：封面（默认）⇄ 文稿（开关打开：顶端固定标题 +
                     // 下方滚动文本；跟随播放进度高亮，点击句子不 seek） ──
                     Expanded(
-                      child: _showTranscript
+                      child: showTranscript
                           ? _TranscriptView(player: player)
                           : _CoverPane(player: player, album: album),
                     ),
@@ -102,7 +107,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     _ControlBand(
                       player: player,
                       album: album,
-                      showTranscript: _showTranscript,
+                      showTranscript: showTranscript,
                       onToggleTranscript: () => setState(
                         () => _showTranscript = !_showTranscript,
                       ),
@@ -1288,6 +1293,9 @@ class _ControlBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sleepOn = player.hasSleepTimer || player.stopAtChapterEnd;
+    // 播客：无文稿（拿不到字幕）、无离线缓存（直链不落盘），
+    // 两个入口都不渲染，剩下的图标按剩余宽度均分，不留下空洞。
+    final isPodcast = album?.source == ContentSource.apple;
 
     return Row(
       children: [
@@ -1300,16 +1308,17 @@ class _ControlBand extends StatelessWidget {
             onTap: () => _PlayerPageState._showSleepSheet(context, player),
           ),
         ),
-        Expanded(
-          child: _IconAction(
-            icon: Icons.menu_book_rounded,
-            tooltip: showTranscript ? '文稿（点击收起）' : '文稿',
-            active: showTranscript,
-            showBadge: false,
-            onTap: onToggleTranscript,
+        if (!isPodcast)
+          Expanded(
+            child: _IconAction(
+              icon: Icons.menu_book_rounded,
+              tooltip: showTranscript ? '文稿（点击收起）' : '文稿',
+              active: showTranscript,
+              showBadge: false,
+              onTap: onToggleTranscript,
+            ),
           ),
-        ),
-        Expanded(child: _CacheAction(player: player)),
+        if (!isPodcast) Expanded(child: _CacheAction(player: player)),
         Expanded(child: _MoreAction(album: album)),
       ],
     );
