@@ -1,0 +1,9 @@
+{
+  "name": "kele-audio-web",
+  "version": "1.4.7",
+  "private": true,
+  "type": "module",
+  "description": "kele-audio 听书 App 的 Web 端（静态产物 + 同源反代）",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.mjs" }
+}
