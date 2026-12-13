@@ -14,7 +14,6 @@ import '../../core/domain/album.dart';
 import '../../core/services/offline/offline_cache_service.dart';
 import '../../core/services/player/player_service.dart';
 import '../../core/services/shelf_controller.dart';
-import 'quote_card.dart';
 import 'transcript_body.dart';
 
 /// 播放页（PRD §5.4）—— M2：真实播放控制。
@@ -1130,13 +1129,6 @@ class _TrackPane extends StatelessWidget {
                           ),
                         ),
                     ],
-                  ),
-                  // ── 引言卡：我的划线优先，内置语料兜底（见 QuoteSource） ──
-                  // 宽度对齐封面，避免卡片比封面还宽、视觉重心外扩
-                  SizedBox(height: tokens.spaceMd),
-                  SizedBox(
-                    width: coverSize,
-                    child: QuoteCard(onTap: () => openMyHighlights(context)),
                   ),
                   if (player.error != null) ...[
                     const SizedBox(height: 8),
