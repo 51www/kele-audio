@@ -52,9 +52,23 @@ void main() {
     expect(find.byType(MiniPlayer), findsNothing); // 无播放内容 → 不显示播放条
 
     // M3：分类 chips 来自内容配置（assets/api/content_config.json）
-    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '播客', '英语听力']) {
+    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '电台', '英语听力']) {
       expect(find.text(label), findsOneWidget);
     }
+
+    // M11.2：搜索框右侧的「听书 / 播客」切换（默认听书，点击整页切播客）
+    expect(find.byTooltip('切换到播客'), findsOneWidget);
+    await tester.tap(find.byTooltip('切换到播客'));
+    await tester.pump();
+    expect(find.text('搜索播客节目、主播…'), findsOneWidget);
+    expect(find.text('按节目类型找'), findsOneWidget);
+    expect(find.text('热门'), findsOneWidget);
+    expect(find.byTooltip('切换到听书'), findsOneWidget);
+    // 切回听书：原来的分类与搜索文案原样回来（状态不被销毁）
+    await tester.tap(find.byTooltip('切换到听书'));
+    await tester.pump();
+    expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
+    expect(find.text('按类型找内容'), findsOneWidget);
 
     // flutter_test 环境 HTTP 被挡 → 发现页应展示错误态 + 重试（不白屏）
     expect(find.text('加载失败'), findsOneWidget);
@@ -64,8 +78,9 @@ void main() {
     await tester.tap(find.text('相声曲艺'));
     await pumpThroughLoad(tester);
     expect(find.text('加载失败'), findsOneWidget); // 当前可见的分类
-    // 访问过的两个分类都保活（含隐藏的推荐 feed）
-    expect(find.text('加载失败', skipOffstage: false).evaluate().length, 2);
+    // 访问过的分类都保活（含隐藏的推荐 feed）。播客「热门」在上面的切换
+    // 测试里已经挂载过，此时榜单接口同样失败 → 一共 3 个错误态。
+    expect(find.text('加载失败', skipOffstage: false).evaluate().length, 3);
 
     // ── Tab 2 书架：空态 + 建表/DAO 读写 Demo ───────────────────────
     await tester.tap(find.text('书架'));
@@ -95,13 +110,13 @@ void main() {
     expect(services.theme.preset, AppThemePreset.warmPaper);
 
     // ── 二级页：可达 + 返回 + 播放条显隐稳定 ────────────────────────
-    await scrollTo(tester, find.text('关于 / 版本'));
-    await tester.tap(find.text('关于 / 版本'));
+    // 关于/版本已并入设置页：我的页不再有独立入口
+    expect(find.text('关于 / 版本'), findsNothing);
+    await scrollTo(tester, find.text('设置'));
+    await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
-    expect(find.text('免责声明'), findsOneWidget);
-
-    await scrollTo(tester, find.text('版本与反馈'));
-    expect(find.text('版本与反馈'), findsOneWidget);
+    await scrollTo(tester, find.text('版本与更新'));
+    expect(find.text('版本与更新'), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();

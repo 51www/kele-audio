@@ -5,7 +5,6 @@ import '../features/discover/album_detail_page.dart';
 import '../features/discover/discover_page.dart';
 import '../features/discover/search_page.dart';
 import '../features/discover/up_profile_page.dart';
-import '../features/profile/pages/about_page.dart';
 import '../features/profile/pages/bili_account_page.dart';
 import '../features/profile/pages/dictionary_page.dart';
 import '../features/profile/pages/downloads_page.dart';
@@ -91,12 +90,6 @@ class AppRouter {
                   name: 'profile-bili-account',
                   builder: (context, state) => const BiliAccountPage(),
                 ),
-                // 9. 关于/版本
-                GoRoute(
-                  path: 'about',
-                  name: 'profile-about',
-                  builder: (context, state) => const AboutPage(),
-                ),
                 // 10. 听书统计
                 GoRoute(
                   path: 'stats',
@@ -140,6 +133,8 @@ class AppRouter {
         name: 'search',
         builder: (context, state) => SearchPage(
           initialKeyword: state.uri.queryParameters['q'] ?? '',
+          // 发现页在播客形态时带 `?src=apple`：同页面换数据源
+          podcast: state.uri.queryParameters['src'] == 'apple',
         ),
       ),
       // 13. 本地书阅读页（M9.1 占位，M9.2 接入 foliate-js）

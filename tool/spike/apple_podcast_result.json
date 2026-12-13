@@ -1,0 +1,950 @@
+{
+  "started_at": "2026-12-13 10:17:39",
+  "searches": [
+    {
+      "keyword": "播客",
+      "country": "cn",
+      "count": 25,
+      "with_feed": 24,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "播客",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "中文播客",
+      "country": "cn",
+      "count": 7,
+      "with_feed": 7,
+      "with_episodes": 7
+    },
+    {
+      "keyword": "中文播客",
+      "country": "us",
+      "count": 23,
+      "with_feed": 23,
+      "with_episodes": 23
+    },
+    {
+      "keyword": "科技",
+      "country": "cn",
+      "count": 24,
+      "with_feed": 24,
+      "with_episodes": 24
+    },
+    {
+      "keyword": "科技",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "商业",
+      "country": "cn",
+      "count": 20,
+      "with_feed": 20,
+      "with_episodes": 20
+    },
+    {
+      "keyword": "商业",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "访谈",
+      "country": "cn",
+      "count": 17,
+      "with_feed": 17,
+      "with_episodes": 17
+    },
+    {
+      "keyword": "访谈",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "故事",
+      "country": "cn",
+      "count": 20,
+      "with_feed": 20,
+      "with_episodes": 20
+    },
+    {
+      "keyword": "故事",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "读书",
+      "country": "cn",
+      "count": 19,
+      "with_feed": 19,
+      "with_episodes": 19
+    },
+    {
+      "keyword": "读书",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "悬疑",
+      "country": "cn",
+      "count": 16,
+      "with_feed": 16,
+      "with_episodes": 16
+    },
+    {
+      "keyword": "悬疑",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "情感",
+      "country": "cn",
+      "count": 14,
+      "with_feed": 14,
+      "with_episodes": 14
+    },
+    {
+      "keyword": "情感",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "历史",
+      "country": "cn",
+      "count": 11,
+      "with_feed": 11,
+      "with_episodes": 11
+    },
+    {
+      "keyword": "历史",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "电影",
+      "country": "cn",
+      "count": 22,
+      "with_feed": 21,
+      "with_episodes": 22
+    },
+    {
+      "keyword": "电影",
+      "country": "us",
+      "count": 25,
+      "with_feed": 24,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "英语",
+      "country": "cn",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    },
+    {
+      "keyword": "英语",
+      "country": "us",
+      "count": 25,
+      "with_feed": 25,
+      "with_episodes": 25
+    }
+  ],
+  "shows": [
+    {
+      "collectionId": 1554431313,
+      "name": "36氪·商业情报局（第二季）",
+      "artist": "36氪音频",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/36264240.xml",
+      "trackCount": 2031,
+      "cjk": true,
+      "genre": "商业新闻",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "XR 眼镜 VITURE 携手滴滴与《影之刃零》，将 174 英寸巨幕搬进网约车后座",
+          "release": "2026-12-11",
+          "duration_min": 4.5,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.316585,
+          "speed": 188716.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "饺子大王，刚刚IPO了",
+          "release": "2026-12-07",
+          "duration_min": 13.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.38671,
+          "speed": 165350.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "宇树科技联手中石油成立了一家新公司",
+          "release": "2026-12-01",
+          "duration_min": 5.4,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.302276,
+          "speed": 212471.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.082955
+      }
+    },
+    {
+      "collectionId": 1076239915,
+      "name": "后续移步《慕柏读书》|精选美文",
+      "artist": "365读书",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/3048185.xml",
+      "trackCount": 2014,
+      "cjk": true,
+      "genre": "图书",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "潮羽：旧账号即将停更，全员移步《慕柏读书》",
+          "release": "2026-10-28",
+          "duration_min": 6.8,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.471447,
+          "speed": 134989.0,
+          "ip": "2409:8c04:1007:a010:8000::26e6",
+          "host": "aod.cos.tx.xmcdn.com"
+        },
+        {
+          "title": "王力虹：一碗牛肉汤的演技",
+          "release": "2026-10-11",
+          "duration_min": 5.8,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.615216,
+          "speed": 100181.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "aod.cos.tx.xmcdn.com"
+        },
+        {
+          "title": "王鼎钧：闰中秋，华苑看月",
+          "release": "2026-09-25",
+          "duration_min": 12.5,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.345622,
+          "speed": 43894.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "aod.cos.tx.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.500203
+      }
+    },
+    {
+      "collectionId": 1558793959,
+      "name": "科技美学|每日资讯 2023",
+      "artist": "科技美学中国",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/3660775.xml",
+      "trackCount": 2008,
+      "cjk": true,
+      "genre": "科技",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "新款现代伊兰特 N Line 上市：售12.98 万起",
+          "release": "2023-10-26",
+          "duration_min": 2.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.735506,
+          "speed": 85210.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "贾跃亭成了！法拉第未来宣布本周末正式交付首辆FF 91",
+          "release": "2023-08-12",
+          "duration_min": 2.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.676768,
+          "speed": 95615.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "比亚迪汉同门兄弟！海豹DM-i要来了：20万级大杀四方",
+          "release": "2023-07-11",
+          "duration_min": 1.8,
+          "ext": "mp3",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 1.975956,
+          "speed": 30697.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.488883
+      }
+    },
+    {
+      "collectionId": 902198021,
+      "name": "儿童睡前故事：一千零一夜合集",
+      "artist": "喜马拉雅儿童官方",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/257813.xml",
+      "trackCount": 2005,
+      "cjk": true,
+      "genre": "儿童与家庭",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "【推荐篇】第981夜 害怕天黑的小蜗牛——草莓姐姐睡前故事",
+          "release": "2021-01-13",
+          "duration_min": 7.9,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.272537,
+          "speed": 221900.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "【推荐篇】第969夜 伊索寓言-狮子和蚊子——起点听书",
+          "release": "2020-12-31",
+          "duration_min": 3.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.339136,
+          "speed": 188340.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "【番外】第957夜 卫生大作战——罐子姐姐",
+          "release": "2020-12-17",
+          "duration_min": 8.2,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.305616,
+          "speed": 210437.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.115623
+      }
+    },
+    {
+      "collectionId": 1209901850,
+      "name": "科技最前沿 | 最新科技前沿解读，做有态度的科技课",
+      "artist": "丘孔语论",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/6748227.xml",
+      "trackCount": 2002,
+      "cjk": true,
+      "genre": "自然科学",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "202-同样拥有很多认知，为什么很多人依旧拿不到结果-2026年09月03日",
+          "release": "2026-12-12",
+          "duration_min": 1.5,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.274201,
+          "speed": 232252.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "190-演讲前2分钟，决定观众会不会走-2026年08月30日",
+          "release": "2026-12-06",
+          "duration_min": 2.2,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.388373,
+          "speed": 162887.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "178-家庭教育最大误区：只盯分数，忽略底层能力-2026年08月30日",
+          "release": "2026-11-30",
+          "duration_min": 1.8,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.782802,
+          "speed": 82072.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.597992
+      }
+    },
+    {
+      "collectionId": 1298367885,
+      "name": "一起读书吧！",
+      "artist": "一起读书吧！",
+      "country": "us",
+      "store": "USA",
+      "feedUrl": "http://rss.lizhi.fm/rss/1840326.xml",
+      "trackCount": 2000,
+      "cjk": true,
+      "genre": "Education",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "代词P23-25",
+          "release": "2026-12-08",
+          "duration_min": 28.2,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.183539,
+          "speed": 321187.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        },
+        {
+          "title": "P9",
+          "release": "2026-10-28",
+          "duration_min": 9.4,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.210098,
+          "speed": 298686.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        },
+        {
+          "title": "八上U5单词预习",
+          "release": "2026-09-13",
+          "duration_min": 9.4,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.32513,
+          "speed": 183113.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.303497
+      }
+    },
+    {
+      "collectionId": 1298459035,
+      "name": "36氪·商业情报局（第一季）",
+      "artist": "36氪音频频道",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/9444470.xml",
+      "trackCount": 1999,
+      "cjk": true,
+      "genre": "商务",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "《商业情报局（第二季）》开启，欢迎订阅",
+          "release": "2020-04-07",
+          "duration_min": 0.3,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.218998,
+          "speed": 51678.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "股价暴涨41%不足喜！万达体育7.3亿美元卖铁人后如何求生",
+          "release": "2020-03-30",
+          "duration_min": 4.1,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/x-m4a",
+          "ttfb": 0.712716,
+          "speed": 91264.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "江铃汽车2019年净利润同比增六成，多亏政府补助的4.7亿元",
+          "release": "2020-03-26",
+          "duration_min": 3.9,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.664172,
+          "speed": 97784.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.118124
+      }
+    },
+    {
+      "collectionId": 899502576,
+      "name": "十点读书官方播客",
+      "artist": "十点读书官方播客",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://rss.lizhi.fm/rss/353471.xml",
+      "trackCount": 1998,
+      "cjk": true,
+      "genre": "图书",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "主播赏新晴 | 看完《我的一个世纪》，我顿悟了普通人改变命运的最好方式",
+          "release": "2024-07-22",
+          "duration_min": 18.3,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.38382,
+          "speed": 157057.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        },
+        {
+          "title": "主播佳音 | 若觉生活不快乐，就读读三毛的《撒哈拉的故事》",
+          "release": "2024-07-08",
+          "duration_min": 15.2,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.411004,
+          "speed": 159185.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        },
+        {
+          "title": "主播安东尼 |《皮囊》：治愈自己最好的方式，戒掉弱者心态",
+          "release": "2024-06-26",
+          "duration_min": 10.9,
+          "ext": "mp3",
+          "url_host": "cdn.lizhi.fm",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 0.192895,
+          "speed": 325581.0,
+          "ip": "183.201.232.46",
+          "host": "cdn.lizhi.fm"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.20735
+      }
+    },
+    {
+      "collectionId": 1718883666,
+      "name": "虎嗅·商业有味道",
+      "artist": "虎嗅APP",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "https://www.ximalaya.com/album/2823309.xml",
+      "trackCount": 1998,
+      "cjk": true,
+      "genre": "商业新闻",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "2026年过去，品牌终于发现，没人欠它一个故事",
+          "release": "2026-12-10",
+          "duration_min": 11.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.669931,
+          "speed": 95357.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "爆款背后，代工厂为什么成了最先掉队的人？",
+          "release": "2026-10-29",
+          "duration_min": 8.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.793834,
+          "speed": 81826.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "雷军开始崩老头",
+          "release": "2026-09-11",
+          "duration_min": 10.9,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.026123,
+          "speed": 61451.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.733009
+      }
+    },
+    {
+      "collectionId": 865996853,
+      "name": "学英语环游世界",
+      "artist": "Fly with Lily",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "https://www.ximalaya.com/album/247884.xml",
+      "trackCount": 1986,
+      "cjk": true,
+      "genre": "实用知识",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "HARD RESET YOUR LIFE｜重启人生的八个步骤｜EP.1923",
+          "release": "2026-12-12",
+          "duration_min": 38.6,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.512259,
+          "speed": 122908.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "把一部分的自己留在冰岛｜冰岛系列第十一集｜EP. 1911",
+          "release": "2026-08-11",
+          "duration_min": 14.7,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.300006,
+          "speed": 207075.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "旅行让你勇敢，有时也让你傻｜冰岛系列第七集｜EP.1899",
+          "release": "2026-07-19",
+          "duration_min": 11.5,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.638733,
+          "speed": 100889.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.272588
+      }
+    },
+    {
+      "collectionId": 1463141074,
+      "name": "雅思口语IELTS English2026",
+      "artist": "英语口语家森Jason",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "https://rss.libsyn.com/shows/184811/destinations/1269143.xml",
+      "trackCount": 1982,
+      "cjk": true,
+      "genre": "语言学习",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "【雅思口语】Do your friends use social media｜EP.5450",
+          "release": "2026-12-10",
+          "duration_min": 3.8,
+          "ext": "mp3",
+          "url_host": "traffic.libsyn.com",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 1.217713,
+          "speed": 43205.0,
+          "ip": "13.35.190.88",
+          "host": "content.libsyn.com"
+        },
+        {
+          "title": "(5438期)雅思口语Part3被考官连环追问，提前背的素材不管用，临场如何破",
+          "release": "2026-11-28",
+          "duration_min": 3.1,
+          "ext": "mp3",
+          "url_host": "traffic.libsyn.com",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 1.895233,
+          "speed": 29186.0,
+          "ip": "13.35.190.72",
+          "host": "content.libsyn.com"
+        },
+        {
+          "title": "(5424期)喜欢的公共建筑Describe a public building you enjoy visiting",
+          "release": "2026-11-16",
+          "duration_min": 7.5,
+          "ext": "mp3",
+          "url_host": "traffic.libsyn.com",
+          "code": "206",
+          "type": "audio/mpeg",
+          "ttfb": 2.160081,
+          "speed": 27416.0,
+          "ip": "13.35.190.30",
+          "host": "content.libsyn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.878812
+      }
+    },
+    {
+      "collectionId": 1544750396,
+      "name": "读者 官方播客",
+      "artist": "读者",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/5088879.xml",
+      "trackCount": 1974,
+      "cjk": true,
+      "genre": "自我完善",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "为什么层次越高的人，越不轻易评判他人？",
+          "release": "2026-12-04",
+          "duration_min": 7.0,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.397851,
+          "speed": 160918.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "父亲离世，儿媳带瘫痪母亲住在公婆家，一句 “都是一家人”，暖哭众人",
+          "release": "2026-11-26",
+          "duration_min": 11.2,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.999359,
+          "speed": 57033.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "清晨的集市，是成年人最踏实的治愈",
+          "release": "2026-11-19",
+          "duration_min": 4.1,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.741853,
+          "speed": 36942.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.204093
+      }
+    },
+    {
+      "collectionId": 1532702429,
+      "name": "FView Friday",
+      "artist": "爱否科技",
+      "country": "cn",
+      "store": "CHN",
+      "feedUrl": "http://www.ximalaya.com/album/41563226.xml",
+      "trackCount": 321,
+      "cjk": false,
+      "genre": "科技",
+      "episodes_returned": 25,
+      "episode_fields_missing": 0,
+      "probes": [
+        {
+          "title": "彭总说游戏是他的第二世界，很抱歉我们居然还让他有时间玩游戏",
+          "release": "2026-12-12",
+          "duration_min": 142.9,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.463707,
+          "speed": 35118.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "一副眼镜能加强人类，那不戴眼镜的我怎么办？",
+          "release": "2026-08-22",
+          "duration_min": 145.3,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 1.434679,
+          "speed": 45453.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        },
+        {
+          "title": "Mythos 神级 AI？替代人类？我不信，除非你给我用用",
+          "release": "2026-04-18",
+          "duration_min": 146.4,
+          "ext": "m4a",
+          "url_host": "jt.ximalaya.com",
+          "code": "206",
+          "type": "audio/mp4",
+          "ttfb": 0.379326,
+          "speed": 169393.0,
+          "ip": "2409:8c04:1007:a010:8000::18e5",
+          "host": "podcast.xmcdn.com"
+        }
+      ],
+      "feed_probe": {
+        "code": "200",
+        "ttfb": 0.068696
+      }
+    }
+  ],
+  "summary": {
+    "elapsed_sec": 21.8,
+    "keywords_tested": 24,
+    "unique_shows_found": 371,
+    "cjk_shows_found": 370,
+    "shows_sampled": 13,
+    "episodes_probed": 39,
+    "playable": 39,
+    "playable_rate": 1.0,
+    "ttfb_p50_ms": 615,
+    "ttfb_p90_ms": 1464,
+    "failures": [],
+    "hosts": {
+      "podcast.xmcdn.com": 27,
+      "cdn.lizhi.fm": 6,
+      "aod.cos.tx.xmcdn.com": 3,
+      "content.libsyn.com": 3
+    },
+    "feed_ok": 13,
+    "shows_truncated_200": 13
+  }
+}

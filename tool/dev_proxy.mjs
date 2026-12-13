@@ -223,6 +223,52 @@ async function proxyImg(req, res, url) {
   }
 }
 
+// ───────────────────────────────────────────────── /json JSON 反代（M11.2）
+//
+// 苹果的 itunes.apple.com / rss.applemarketingtools.com 不返回 CORS 头，
+// 浏览器直连被拦（net::ERR_FAILED）。Web 预览统一走这里：
+//   /json?u=<encoded 完整 URL>
+// 只转发 GET，回补 CORS 与短缓存；Android 端直连，不需要它。
+async function proxyJson(req, res, url) {
+  let target;
+  try {
+    target = decodeURIComponent(url.searchParams.get('u') || '');
+  } catch {
+    target = '';
+  }
+  if (!/^https?:\/\//.test(target)) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('缺少或非法的 u 参数（应为完整 URL）');
+    return;
+  }
+  const started = Date.now();
+  try {
+    const upstream = await fetch(target, {
+      headers: { 'user-agent': DEFAULT_UA, accept: 'application/json' },
+      redirect: 'follow',
+    });
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(upstream.status, {
+      'content-type':
+        upstream.headers.get('content-type') || 'application/json; charset=utf-8',
+      'access-control-allow-origin': '*',
+      'cache-control': 'public, max-age=300',
+      'x-kele-via': `dev_proxy/json ${Date.now() - started}ms`,
+    });
+    res.end(buf);
+    console.log(
+      `[json] ${upstream.status} ${new URL(target).pathname} ${buf.length}B ` +
+        `(${Date.now() - started}ms)`,
+    );
+  } catch (err) {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+    }
+    res.end(`dev_proxy/json: ${err.message}`);
+    console.error(`[json] FAIL ${target}: ${err.message}`);
+  }
+}
+
 function httpsOrHttp(target, options) {
   // 用 node:http / node:https 的底层 request 保持流式与 Range 语义，
   // 不用 fetch（fetch 会缓冲整段 body）。
@@ -275,6 +321,8 @@ http
       void proxyAudio(req, res, url);
     } else if (url.pathname === '/img') {
       void proxyImg(req, res, url);
+    } else if (url.pathname === '/json') {
+      void proxyJson(req, res, url);
     } else if (url.pathname === '/__health') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     } else {
@@ -288,4 +336,5 @@ http
     console.log(`  login : ${PASSPORT_BASE}  (via /pp/*)`);
     console.log('  audio : /audio?u=<url>&ref=<referer>&ua=<ua>  (M2 音频反代)');
     console.log('  img   : /img?u=<url>  (M3 封面图反代)');
+    console.log('  json  : /json?u=<url>  (M11.2 苹果接口反代)');
   });

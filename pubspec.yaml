@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.4.6+2028
+version: 1.4.7+2029
 
 environment:
   sdk: ^3.13.5
@@ -115,6 +115,10 @@ flutter:
     - assets/api/children_config.json
     # 品牌 logo（assets/icons/icon.png 的 256px 切图，KeleLogo 组件统一引用）
     - assets/icons/icon_app.png
+    # 封面缺失/加载失败时的纸感占位（耳机扉页，720px）
+    - assets/images/cover_placeholder.png
+    # 同上图裁出的纯纸底，给列表/详情小封面当占位
+    - assets/images/cover_paper.png
     # M9 阅读：WebView 入口页 + vendored foliate-js（MIT）+ Readability（Apache-2.0）+ 样例书
     - assets/reader/
     - assets/reader/foliate-js/

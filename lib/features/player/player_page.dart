@@ -3,15 +3,18 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_tokens.dart';
+import '../../app/widgets/glass_panel.dart';
 import '../../core/api/subtitle_source.dart';
 import '../../core/domain/album.dart';
 import '../../core/services/offline/offline_cache_service.dart';
 import '../../core/services/player/player_service.dart';
 import '../../core/services/shelf_controller.dart';
+import 'quote_card.dart';
 import 'transcript_body.dart';
 
 /// 播放页（PRD §5.4）—— M2：真实播放控制。
@@ -40,118 +43,95 @@ class _PlayerPageState extends State<PlayerPage> {
     final player = context.watch<PlayerService>();
     final album = player.album;
 
+    // 播客（苹果源）没有可拉取的文稿，也没有离线缓存：
+    // 上区强制封面，底部工具栏里「文稿 / 缓存」两个入口整体不渲染。
+    final isPodcast = album?.source == ContentSource.apple;
+    final showTranscript = _showTranscript && !isPodcast;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('播放'),
-        leading: IconButton(
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-          tooltip: '收起',
-          onPressed: () {
-            // go_router 栈：push 进入时弹回来源页；直达 /player 无栈可弹时兜底回发现页
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/discover');
-            }
-          },
-        ),
-        actions: [
-          // 演练菜单：debug/profile 构建可见（release 不出现）
-          if (!kReleaseMode)
-            PopupMenuButton<String>(
-              tooltip: '验收演练',
-              icon: const Icon(Icons.bug_report_outlined),
-              onSelected: (v) {
-                if (v == 'expire') {
-                  player.debugExpireCurrentUrl();
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(content: Text('P-05 演练：已作废当前地址，观察自动重取续播')),
-                    );
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'expire', child: Text('模拟地址失效（P-05 演练）')),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 液态玻璃的底：封面大幅模糊 + 主题色薄纱，玻璃才有东西可折射
+          _LiquidBackdrop(
+            coverUrl: album?.coverUrl,
+            showArtwork: player.hasSession && !showTranscript,
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                // ── 顶部极简栏：收起 + 章节进度（无标题栏，注意力留给封面） ──
+                _PlayerTopBar(player: player),
+                Expanded(
+                  child: !player.hasSession
+                      // 「播放全部」先跳转后装载：装载完成前会话尚未提交，
+                      // 此时呈现装载态而非空闲态，避免页面跳转后闪过空态
+                      ? (player.loading
+                            ? const _LoadingView()
+                            : const _IdleView())
+                      : Column(
+                          children: [
+                            // ── 睡眠定时：开启后顶部居中显示剩余时间 ────────
+                            if (player.hasSleepTimer || player.stopAtChapterEnd)
+                              _SleepCountdown(player: player),
+
+                            // ── 上区：封面（默认）⇄ 文稿 ──────────────────
+                            Expanded(
+                              child: showTranscript
+                                  ? _TranscriptView(player: player)
+                                  : _TrackPane(player: player, album: album),
+                            ),
+
+                            // ── 进度 + 传输：一块玻璃面板（进度上、控制下） ──
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                              ),
+                              child: GlassPanel(
+                                radius: 24,
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  8,
+                                  14,
+                                  12,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _ProgressBar(player: player),
+                                    SizedBox(height: tokens.spaceXs),
+                                    _TransportBar(player: player),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: tokens.spaceMd),
+
+                            // ── 底部工具栏：一块雾面玻璃浮层，图标 + 小字 ──
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                tokens.spaceMd,
+                                0,
+                                tokens.spaceMd,
+                                tokens.spaceSm,
+                              ),
+                              child: _ActionDock(
+                                player: player,
+                                album: album,
+                                isPodcast: isPodcast,
+                                showTranscript: showTranscript,
+                                onToggleTranscript: () => setState(
+                                  () => _showTranscript = !_showTranscript,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
               ],
             ),
+          ),
         ],
-      ),
-      body: SafeArea(
-        child: !player.hasSession
-            // 「播放全部」先跳转后装载：装载完成前会话尚未提交，
-            // 此时呈现装载态而非空闲态，避免页面跳转后闪过空态
-            ? (player.loading ? const _LoadingView() : const _IdleView())
-            : Padding(
-                padding: EdgeInsets.symmetric(horizontal: tokens.spaceLg),
-                child: Column(
-                  children: [
-                    // ── 睡眠定时：开启倒计时停止时顶部居中显示剩余时间 ──
-                    if (player.hasSleepTimer || player.stopAtChapterEnd)
-                      _SleepCountdown(player: player),
-
-                    // ── 上区：封面（默认）⇄ 文稿（开关打开：顶端固定标题 +
-                    // 下方滚动文本；跟随播放进度高亮，点击句子不 seek） ──
-                    Expanded(
-                      child: _showTranscript
-                          ? _TranscriptView(player: player)
-                          : _CoverPane(player: player, album: album),
-                    ),
-
-                    // ── 拇指区：功能图标带 → 进度条 → 传输控件，整体贴近页面下部 ──
-                    _ControlBand(
-                      player: player,
-                      album: album,
-                      showTranscript: _showTranscript,
-                      onToggleTranscript: () => setState(
-                        () => _showTranscript = !_showTranscript,
-                      ),
-                    ),
-                    SizedBox(height: tokens.spaceMd),
-
-                    // 进度条：位置更新走 positionTick（独立刷新，不整页重建）
-                    _ProgressBar(player: player),
-                    SizedBox(height: tokens.spaceSm),
-
-                    // 传输控件：倍速（左）| 上一章/播放/下一章 | 章节（右），
-                    // 参考同类产品播放页，常用功能贴拇指区两侧
-                    Row(
-                      children: [
-                        _SpeedLabel(player: player),
-                        Expanded(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                onPressed: player.hasPrev
-                                    ? player.previous
-                                    : null,
-                                icon: const Icon(Icons.skip_previous_rounded),
-                                iconSize: 34,
-                              ),
-                              const SizedBox(width: 8),
-                              _PlayButton(player: player),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                onPressed: player.hasNext ? player.next : null,
-                                icon: const Icon(Icons.skip_next_rounded),
-                                iconSize: 34,
-                              ),
-                            ],
-                          ),
-                        ),
-                        _IconAction(
-                          icon: Icons.toc_rounded,
-                          tooltip: '章节目录（${player.chapters.length}）',
-                          onTap: () =>
-                              _PlayerPageState._showChapterSheet(context, player),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: tokens.spaceMd),
-                  ],
-                ),
-              ),
       ),
     );
   }
@@ -159,9 +139,7 @@ class _PlayerPageState extends State<PlayerPage> {
   static String _sleepLabel(PlayerService p) {
     if (p.stopAtChapterEnd) return '本章结束';
     if (!p.hasSleepTimer) return '定时';
-    final m = p.sleepRemaining.inMinutes;
-    final s = p.sleepRemaining.inSeconds % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
+    return _sleepClock(p.sleepRemaining);
   }
 
   // ------------------------------------------------------------------ 面板
@@ -216,99 +194,17 @@ class _PlayerPageState extends State<PlayerPage> {
             .replaceFirst(RegExp(r'0+$'), '')
             .replaceFirst(RegExp(r'\.$'), '');
 
-  /// 定时关闭面板（PRD §5.4）：时长 / 本章结束 / 取消 三组语义分层——
-  /// 6 个时长按 3×2 等宽网格排布（比列表更紧凑、对齐可比），
+  /// 定时关闭面板（PRD §5.4）：预设 / 自定义 / 本章结束 / 关闭 四组语义——
+  /// 预设 5·10·15·30·60 排成 3×2 网格（第六格是「自定义」入口），
   /// 「本章结束」与「关闭定时」作为两个停止条件并排在底部。
   static void _showSleepSheet(BuildContext context, PlayerService player) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) {
-        final tokens = AppTokens.of(sheetContext);
-        final none = !player.hasSleepTimer && !player.stopAtChapterEnd;
-
-        Future<void> apply(Future<void> Function() task) async {
-          await task();
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-        }
-
-        return SafeArea(
-          top: false,
-          // 底部安全距离：避开手势条/圆角屏，内容不贴边
-          minimum: const EdgeInsets.only(bottom: 12),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Text('定时关闭', style: tokens.sectionStyle),
-                      const Spacer(),
-                      _SleepStatusPill(player: player),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 8.0;
-                      final w = (constraints.maxWidth - gap * 2) / 3;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        children: [
-                          for (final m in const [5, 10, 15, 30, 45, 60])
-                            SizedBox(
-                              width: w,
-                              child: _SleepOption(
-                                label: '$m 分钟',
-                                selected: _sel(player, m, none),
-                                onTap: () => apply(
-                                  () => player.setSleepTimer(minutes: m),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SleepOption(
-                          label: '本章结束',
-                          selected: player.stopAtChapterEnd,
-                          onTap: () =>
-                              apply(() => player.setSleepTimer(minutes: 0)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SleepOption(
-                          label: '关闭定时',
-                          selected: false,
-                          enabled: !none,
-                          onTap: () => apply(player.cancelSleepTimer),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      // 展开「自定义」后内容高于默认的 9/16 上限，需要自己控高（见下）
+      isScrollControlled: true,
+      builder: (_) => _SleepSheet(player: player),
     );
-  }
-
-  static bool _sel(PlayerService p, int minutes, bool none) {
-    if (none || !p.hasSleepTimer || p.stopAtChapterEnd) return false;
-    final diff = p.sleepRemaining.inMinutes - minutes;
-    return diff == 0 || diff == -1;
   }
 
   /// 缓存面板：缓存本章 / 整本缓存（PRD §5.8；下载图标即入口语义）。
@@ -540,9 +436,7 @@ class _LoadingView extends StatelessWidget {
           SizedBox(height: tokens.spaceMd),
           Text(
             '正在准备播放…',
-            style: tokens.bodyStyle.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: tokens.bodyStyle.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
       ),
@@ -551,11 +445,23 @@ class _LoadingView extends StatelessWidget {
 }
 
 /// 睡眠定时状态文案：「本章结束」/「剩余 m:ss」/「未开启」。
+/// 倒计时文案：≥1 小时用 h:mm:ss，否则 m:ss。
+///
+/// 自定义时长上限放到 180 分钟后，`179:57` 这种写法读起来像分钟数爆表，
+/// 超过一小时就该带上小时位。
+String _sleepClock(Duration r) {
+  final s = (r.inSeconds % 60).toString().padLeft(2, '0');
+  if (r.inHours >= 1) {
+    final m = (r.inMinutes % 60).toString().padLeft(2, '0');
+    return '${r.inHours}:$m:$s';
+  }
+  return '${r.inMinutes}:$s';
+}
+
 String _sleepStatusText(PlayerService p) {
   if (p.stopAtChapterEnd) return '本章结束';
   if (!p.hasSleepTimer) return '未开启';
-  final r = p.sleepRemaining;
-  return '剩余 ${r.inMinutes}:${(r.inSeconds % 60).toString().padLeft(2, '0')}';
+  return '剩余 ${_sleepClock(p.sleepRemaining)}';
 }
 
 /// 睡眠定时剩余时间徽标（播放页顶部居中）：定时关闭开启倒计时停止时，
@@ -578,7 +484,7 @@ class _SleepCountdown extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
             color: scheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -618,7 +524,7 @@ class _SleepStatusPill extends StatelessWidget {
         color: on
             ? scheme.primary.withValues(alpha: 0.12)
             : scheme.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(tokens.radiusPill),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
         _sleepStatusText(player),
@@ -631,6 +537,313 @@ class _SleepStatusPill extends StatelessWidget {
   }
 }
 
+/// 定时关闭面板主体（独立 StatefulWidget 只为保存「自定义时长」这一个状态）。
+///
+/// 交互设计：
+/// 1. 预设时长仍是点击即生效（3×2 网格，省一次确认）；
+/// 2. 第六格「自定义」展开成**一行**输入条：数字框（1–180）+「开始」，
+///    只占 48 px 高，预设网格和底部两个停止条件都留在首屏内；
+/// 3. 展开即聚焦并全选，直接敲数字、回车（或点「开始」）就生效；
+/// 4. 已经用自定义时长计时中再次打开，面板默认展开并回填剩余分钟；
+/// 5. 只有输入合法才点亮「开始」，越界不静默夹值，避免「以为设了 300」。
+class _SleepSheet extends StatefulWidget {
+  const _SleepSheet({required this.player});
+
+  final PlayerService player;
+
+  /// 预设档位（45 分钟已按用户要求移除，改由自定义承载，且作为自定义默认值）。
+  static const List<int> presets = [5, 10, 15, 30, 60];
+
+  static const int customMin = 1;
+  static const int customMax = 180;
+  static const int customDefault = 45;
+
+  @override
+  State<_SleepSheet> createState() => _SleepSheetState();
+}
+
+class _SleepSheetState extends State<_SleepSheet> {
+  bool _customOpen = false;
+  late final TextEditingController _input;
+  final FocusNode _inputFocus = FocusNode();
+
+  PlayerService get _player => widget.player;
+
+  @override
+  void initState() {
+    super.initState();
+    final running = _player.hasSleepTimer && !_player.stopAtChapterEnd;
+    final minutes = _player.sleepRemaining.inMinutes;
+    final isCustom =
+        running && !_SleepSheet.presets.any((m) => (m - minutes).abs() <= 1);
+    if (isCustom) _customOpen = true;
+    _input = TextEditingController(
+      text: '${isCustom ? _clamp(minutes) : _SleepSheet.customDefault}',
+    );
+    if (isCustom) {
+      // 已经用自定义时长计时中：展开即全选，直接输入就能改
+      _input.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _input.text.length,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _inputFocus.dispose();
+    super.dispose();
+  }
+
+  static int _clamp(int minutes) =>
+      minutes.clamp(_SleepSheet.customMin, _SleepSheet.customMax);
+
+  /// 输入框当前值（空/非法时返回 null，用于禁用「开始」）。
+  int? get _typed {
+    final value = int.tryParse(_input.text.trim());
+    if (value == null) return null;
+    return value >= _SleepSheet.customMin && value <= _SleepSheet.customMax
+        ? value
+        : null;
+  }
+
+  void _openCustom() {
+    setState(() => _customOpen = true);
+    // 展开后立刻聚焦：手输数字是最短路径，不必再点一次输入框
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _inputFocus.requestFocus();
+      _input.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _input.text.length,
+      );
+    });
+  }
+
+  /// 「自定义」是否正在计时（剩余时长不等于任何预设档位）。
+  bool get _customRunning {
+    if (!_player.hasSleepTimer || _player.stopAtChapterEnd) return false;
+    final minutes = _player.sleepRemaining.inMinutes;
+    return !_SleepSheet.presets.any((m) => (m - minutes).abs() <= 1);
+  }
+
+  Future<void> _apply(Future<void> Function() task) async {
+    await task();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final player = _player;
+    final none = !player.hasSleepTimer && !player.stopAtChapterEnd;
+
+    return SafeArea(
+      top: false,
+      // 底部安全距离：避开手势条/圆角屏，内容不贴边
+      minimum: const EdgeInsets.only(bottom: 12),
+      child: ConstrainedBox(
+        // 最高 86% 屏高：自定义面板展开也能一屏看完，再高才滚动
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text('定时关闭', style: tokens.sectionStyle),
+                    const Spacer(),
+                    _SleepStatusPill(player: player),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 8.0;
+                    final w = (constraints.maxWidth - gap * 2) / 3;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final m in _SleepSheet.presets)
+                          SizedBox(
+                            width: w,
+                            child: _SleepOption(
+                              label: '$m 分钟',
+                              selected: _isPreset(player, m, none),
+                              onTap: () => _apply(
+                                () => player.setSleepTimer(minutes: m),
+                              ),
+                            ),
+                          ),
+                        SizedBox(
+                          width: w,
+                          child: _SleepOption(
+                            label: '自定义',
+                            selected: _customRunning,
+                            trailingIcon: _customOpen
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            onTap: () => _customOpen
+                                ? setState(() => _customOpen = false)
+                                : _openCustom(),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                if (_customOpen) ...[
+                  const SizedBox(height: 10),
+                  _buildCustomPanel(tokens),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SleepOption(
+                        label: '本章结束',
+                        selected: player.stopAtChapterEnd,
+                        onTap: () =>
+                            _apply(() => player.setSleepTimer(minutes: 0)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SleepOption(
+                        label: '关闭定时',
+                        selected: false,
+                        enabled: !none,
+                        onTap: () => _apply(player.cancelSleepTimer),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 自定义时长面板：一行搞定——标签 + 数字输入 + 「开始」。
+  ///
+  /// 交互取舍：滚轮虽然「像电子钟」，但占掉 200+ px。改成手输后整块只有
+  /// 44 px 高，预设网格与「本章结束 / 关闭定时」都在首屏内，不用滚动。
+  /// 输入限制在 1–180 分钟纯数字；为空或越界时「开始」置灰，不会静默夹值。
+  Widget _buildCustomPanel(AppTokens tokens) {
+    final scheme = Theme.of(context).colorScheme;
+    final minutes = _typed;
+    // 输空或越界：边框转成 error 色、单位位置换成范围提示，比只置灰按钮更明确
+    final invalid = minutes == null;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(color: tokens.hairlineColor),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '自定义',
+            style: tokens.captionStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 62,
+            height: 34,
+            child: TextField(
+              controller: _input,
+              focusNode: _inputFocus,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              textInputAction: TextInputAction.done,
+              maxLength: 3,
+              // 只留数字：中文输入法/粘贴带单位也不会污染
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submitCustom(),
+              style: tokens.numStyle.copyWith(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+              cursorHeight: 18,
+              decoration: InputDecoration(
+                counterText: '',
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                filled: true,
+                fillColor: scheme.surface.withValues(alpha: 0.7),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide(
+                    color: invalid
+                        ? scheme.error.withValues(alpha: 0.45)
+                        : tokens.hairlineColor,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide(
+                    color: scheme.primary.withValues(alpha: 0.55),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            invalid ? '1–180 分钟' : '分钟',
+            style: tokens.captionStyle.copyWith(
+              fontSize: invalid ? 11 : null,
+              color: invalid ? scheme.error.withValues(alpha: 0.85) : null,
+            ),
+          ),
+          const Spacer(),
+          SizedBox(
+            height: 34,
+            child: FilledButton(
+              onPressed: minutes == null ? null : _submitCustom,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('开始'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _submitCustom() {
+    final minutes = _typed;
+    if (minutes == null) return;
+    _apply(() => _player.setSleepTimer(minutes: minutes));
+  }
+
+  /// 预设档位选中判定：倒计时每秒在减，允许 1 分钟误差。
+  static bool _isPreset(PlayerService p, int minutes, bool none) {
+    if (none || !p.hasSleepTimer || p.stopAtChapterEnd) return false;
+    final diff = p.sleepRemaining.inMinutes - minutes;
+    return diff == 0 || diff == -1;
+  }
+}
+
 /// 定时面板选项按钮：胶囊形、高度 40、圆角/配色沿用主题 token——
 /// 选中态主色淡染底 + 主色描边与文字 + 对勾，未选中态纸面淡底 + 发丝描边；
 /// 禁用态（已关闭定时时点「关闭定时」）降透明度且不响应点击。
@@ -640,6 +853,7 @@ class _SleepOption extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.enabled = true,
+    this.trailingIcon,
   });
 
   static const double height = 40;
@@ -648,6 +862,9 @@ class _SleepOption extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 尾部小图标（仅「自定义」用：展开/收起提示；选中对勾优先级更高）。
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -693,6 +910,10 @@ class _SleepOption extends StatelessWidget {
                   ),
                 ),
               ),
+              if (trailingIcon != null) ...[
+                const SizedBox(width: 2),
+                Icon(trailingIcon, size: 16, color: fg.withValues(alpha: 0.7)),
+              ],
             ],
           ),
         ),
@@ -701,9 +922,146 @@ class _SleepOption extends StatelessWidget {
   }
 }
 
-/// 上区默认视图：封面 + 标题（弹性高度，短屏自动压缩封面）。
-class _CoverPane extends StatelessWidget {
-  const _CoverPane({required this.player, required this.album});
+/// 播放页底：封面大幅模糊 + 主题色薄纱。
+///
+/// 液态玻璃成立的前提是「背后有内容」：拿专辑封面做全屏虚化，
+/// 再盖一层 surface 薄纱压住花哨度，保证墨色文字在任何封面上都读得清。
+/// 封面缺失/拉取失败（Web 常见）时只剩主题渐变，不影响可读性。
+class _LiquidBackdrop extends StatelessWidget {
+  const _LiquidBackdrop({required this.coverUrl, required this.showArtwork});
+
+  final String? coverUrl;
+
+  /// 只看封面时铺图片；切到文稿视图就退回纯渐变，避免文字压花纹
+  final bool showArtwork;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final url = coverUrl ?? '';
+    final withArt = showArtwork && url.isNotEmpty;
+    // 深色主题下薄纱要更厚：黑色压亮色封面容易发浊，压深反而更干净
+    final dark = scheme.brightness == Brightness.dark;
+    final veil = dark ? [0.74, 0.82, 0.90] : [0.52, 0.62, 0.78];
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(decoration: BoxDecoration(gradient: tokens.cardGradient)),
+        if (withArt)
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+            child: Builder(
+              builder: (context) {
+                final art = Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  // 失败即静默退回渐变（不抛错、不占位）
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                );
+                if (!dark) return art;
+                // 深色底上去饱和：亮色封面在近黑背景里会发灰绿，抽掉饱和度才干净
+                return ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                    Color(0xFF808080),
+                    BlendMode.saturation,
+                  ),
+                  child: art,
+                );
+              },
+            ),
+          ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                scheme.surface.withValues(alpha: withArt ? veil[0] : 1.0),
+                scheme.surface.withValues(alpha: withArt ? veil[1] : 1.0),
+                scheme.surface.withValues(alpha: withArt ? veil[2] : 1.0),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 顶部极简栏：左侧收起、中间「第 x / y 章」，右侧只有 debug 构建的演练菜单。
+class _PlayerTopBar extends StatelessWidget {
+  const _PlayerTopBar({required this.player});
+
+  final PlayerService player;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final total = player.chapters.length;
+    final meta = player.hasSession && total > 1
+        ? '第 ${player.index + 1} / $total 章'
+        : '正在播放';
+
+    return SizedBox(
+      height: 52,
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            tooltip: '收起',
+            onPressed: () {
+              // go_router 栈：push 进入时弹回来源页；直达 /player 无栈可弹时兜底回发现页
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/discover');
+              }
+            },
+          ),
+          Expanded(
+            child: Text(
+              meta,
+              textAlign: TextAlign.center,
+              style: tokens.captionStyle.copyWith(
+                letterSpacing: 0.6,
+                fontSize: 11.5,
+              ),
+            ),
+          ),
+          // 演练菜单：debug/profile 构建可见（release 不出现）
+          if (!kReleaseMode)
+            PopupMenuButton<String>(
+              tooltip: '验收演练',
+              iconSize: 20,
+              icon: const Icon(Icons.bug_report_outlined),
+              onSelected: (v) {
+                if (v != 'expire') return;
+                player.debugExpireCurrentUrl();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(content: Text('P-05 演练：已作废当前地址，观察自动重取续播')),
+                  );
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'expire', child: Text('模拟地址失效（P-05 演练）')),
+              ],
+            )
+          else
+            const SizedBox(width: 48),
+        ],
+      ),
+    );
+  }
+}
+
+/// 上区：大封面 + 专辑/章节标题（章节行右侧是「目录」入口）。
+///
+/// 封面按可用高度弹性收缩（短屏不挤压下方控件），宽度上限由页面边距决定。
+class _TrackPane extends StatelessWidget {
+  const _TrackPane({required this.player, required this.album});
 
   final PlayerService player;
   final Album? album;
@@ -713,49 +1071,78 @@ class _CoverPane extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
     final chapter = player.currentChapter;
+    final total = player.chapters.length;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final raw = math.min(
-          constraints.maxWidth * 0.58,
-          constraints.maxHeight * 0.58,
-        );
-        final coverSize = raw.clamp(140.0, 230.0).toDouble();
+        final coverSize = math
+            .min(constraints.maxWidth * 0.82, constraints.maxHeight * 0.60)
+            .clamp(140.0, 300.0)
+            .toDouble();
         return SingleChildScrollView(
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: constraints.maxHeight,
-            ),
-            child: Center(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: tokens.spaceLg),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _Cover(
-                    coverUrl: album?.coverUrl ?? '',
-                    size: coverSize,
-                  ),
+                  _Cover(coverUrl: album?.coverUrl ?? '', size: coverSize),
                   SizedBox(height: tokens.spaceLg),
-                  Text(
-                    album?.title ?? '未选择内容',
-                    style: tokens.titleStyle,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              album?.title ?? '未选择内容',
+                              style: tokens.titleStyle.copyWith(fontSize: 19),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              chapter?.title ?? '准备播放',
+                              style: tokens.captionStyle.copyWith(
+                                fontSize: 12.5,
+                                height: 1.4,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (total > 1)
+                        IconButton(
+                          onPressed: () => _PlayerPageState._showChapterSheet(
+                            context,
+                            player,
+                          ),
+                          tooltip: '章节目录（$total）',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.queue_music_rounded,
+                            size: 22,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    chapter?.title ?? '准备播放',
-                    style: tokens.captionStyle,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // ── 引言卡：我的划线优先，内置语料兜底（见 QuoteSource） ──
+                  // 宽度对齐封面，避免卡片比封面还宽、视觉重心外扩
+                  SizedBox(height: tokens.spaceMd),
+                  SizedBox(
+                    width: coverSize,
+                    child: QuoteCard(onTap: () => openMyHighlights(context)),
                   ),
                   if (player.error != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       player.error!,
-                      style: tokens.captionStyle.copyWith(
-                        color: scheme.error,
-                      ),
+                      style: tokens.captionStyle.copyWith(color: scheme.error),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -824,9 +1211,9 @@ class _TranscriptViewState extends State<_TranscriptView> {
     setState(() => _cues = null);
     try {
       final cues = await context.read<SubtitleSource>().fetch(
-            bvid: chapter.bvid,
-            cid: chapter.cid,
-          );
+        bvid: chapter.bvid,
+        cid: chapter.cid,
+      );
       // 已切章 / 页面已销毁：丢弃过期响应
       if (!mounted || _chapterKey != key) return;
       setState(() => _cues = cues);
@@ -939,54 +1326,26 @@ class _Cover extends StatelessWidget {
       offset: Offset.zero,
     );
 
-    // 核心视觉：封面图或纸感插画占位
+    // 核心视觉：封面图；缺失/失败时用同一张纸感占位（assets 里的耳机扉页）
     // 地址归一兜底：历史/系列专辑可能是 `//` 协议相对或明文 HTTP（Android 会拒绝加载）
     final url = Album.normalizeCover(coverUrl);
+    final Widget placeholder = const Image(
+      image: AssetImage('assets/images/cover_placeholder.png'),
+      fit: BoxFit.cover,
+    );
     final Widget visual;
     if (url.isEmpty) {
-      visual = _CoverPlaceholder(size: size, scheme: scheme, tokens: tokens);
+      visual = placeholder;
     } else {
       final decodeWidth = (size * MediaQuery.devicePixelRatioOf(context))
           .round();
-      visual = Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.network(
-            url,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            cacheWidth: decodeWidth,
-            errorBuilder: (_, _, _) =>
-                _CoverPlaceholder(size: size, scheme: scheme, tokens: tokens),
-          ),
-          // 底部同色系虚化书本：纵深与场景沉浸
-          Align(
-            alignment: const Alignment(0.92, 0.96),
-            child: Transform.rotate(
-              angle: 0.1,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 9, sigmaY: 9),
-                child: _buildBookStack(size, radius, scheme, tokens),
-              ),
-            ),
-          ),
-          // 卡片微微泛暖光：顶光 + 底晕，边缘柔和不割裂
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  scheme.primary.withValues(alpha: 0.12),
-                  Colors.transparent,
-                  scheme.secondary.withValues(alpha: 0.14),
-                ],
-                stops: const [0.0, 0.5, 1.0],
-              ),
-            ),
-          ),
-        ],
+      visual = Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodeWidth,
+        errorBuilder: (_, _, _) => placeholder,
       );
     }
 
@@ -1016,176 +1375,6 @@ class _Cover extends StatelessWidget {
   }
 }
 
-/// 封面缺失时的纸感插画占位：暖奶油米白卡片 + 琥珀→焦糖渐变羽毛意象 +
-/// 同色系虚化书本，营造温暖沉静的纸质人文氛围。
-class _CoverPlaceholder extends StatelessWidget {
-  const _CoverPlaceholder({
-    required this.size,
-    required this.scheme,
-    required this.tokens,
-  });
-
-  final double size;
-  final ColorScheme scheme;
-  final AppTokens tokens;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = tokens.radiusLg;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        gradient: tokens.cardGradient, // 米白纸感微渐变
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 纸感暖光：柔和顶光，无硬阴影
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0.2, -0.35),
-                radius: 1.15,
-                colors: [
-                  scheme.primary.withValues(alpha: 0.10),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-          // 虚化衬托物：堆叠书本（同色系），营造纵深
-          Align(
-            alignment: const Alignment(0.95, 0.98),
-            child: Transform.rotate(
-              angle: 0.12,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-                child: _buildBookStack(size, radius, scheme, tokens),
-              ),
-            ),
-          ),
-          // 核心元素：琥珀橙/焦糖棕渐变插画（羽毛意象）唯一的焦点
-          Center(child: _buildFeather(size, scheme, tokens)),
-          // 顶部柔光弥漫，画面干净通透
-          DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: 0.20),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 同色系虚化「堆叠书本」衬托物，低浓度营造纵深。
-Widget _buildBookStack(
-  double size,
-  double radius,
-  ColorScheme scheme,
-  AppTokens tokens,
-) {
-  final book = (double w, double h, Color c) => Container(
-    width: w,
-    height: h,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(radius * 0.4),
-      color: c,
-    ),
-  );
-  return SizedBox(
-    width: size * 0.52,
-    height: size * 0.52,
-    child: Stack(
-      alignment: Alignment.bottomCenter,
-      children: [
-        Positioned(
-          bottom: 0,
-          left: size * 0.03,
-          child: book(
-            size * 0.44,
-            size * 0.11,
-            scheme.secondary.withValues(alpha: 0.16),
-          ),
-        ),
-        Positioned(
-          bottom: size * 0.06,
-          left: size * 0.07,
-          child: book(
-            size * 0.38,
-            size * 0.10,
-            scheme.primary.withValues(alpha: 0.14),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// 核心插画：琥珀→焦糖渐变「羽毛」意象（羽片 + 羽轴 + 顶部柔光高光），
-/// 为全画面唯一高饱和焦点；羽轴用深棕炭灰细线点缀，克制不抢戏。
-Widget _buildFeather(double size, ColorScheme scheme, AppTokens tokens) {
-  final h = size * 0.52;
-  final w = size * 0.17;
-  return SizedBox(
-    height: h,
-    width: w,
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        // 羽片：渐变胶囊，微微倾斜
-        Transform.rotate(
-          angle: -0.16,
-          child: Container(
-            width: w,
-            height: h,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(w),
-              gradient: tokens.accentGradient, // 琥珀橙 → 焦糖棕
-              boxShadow: [
-                BoxShadow(
-                  color: scheme.primary.withValues(alpha: 0.28),
-                  blurRadius: 20,
-                  spreadRadius: -4,
-                ),
-              ],
-            ),
-          ),
-        ),
-        // 羽轴：深棕炭灰细线
-        Container(
-          width: 2,
-          height: h * 0.9,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(2),
-            color: scheme.onSurface.withValues(alpha: 0.5),
-          ),
-        ),
-        // 顶部柔光高光
-        Positioned(
-          top: h * 0.07,
-          child: Container(
-            width: w * 0.5,
-            height: h * 0.28,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(w),
-              color: Colors.white.withValues(alpha: 0.4),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class _PlayButton extends StatelessWidget {
   const _PlayButton({required this.player});
 
@@ -1206,7 +1395,8 @@ class _PlayButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.all(0),
         minimumSize: const Size(72, 72),
-        shape: const CircleBorder(),
+        // 雾面极简：主按钮用 22 圆角的圆角方形，不用正圆
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       onPressed: busy ? null : player.toggle,
       child: busy
@@ -1228,24 +1418,39 @@ class _ProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       children: [
-        ValueListenableBuilder<Duration>(
-          valueListenable: player.positionTick,
-          builder: (context, pos, _) {
-            final total = player.duration.inMilliseconds;
-            final value = total <= 0
-                ? 0.0
-                : (pos.inMilliseconds / total).clamp(0.0, 1.0);
-            return Slider(
-              value: value,
-              onChanged: total <= 0
-                  ? null
-                  : (v) {
-                      player.seek(Duration(milliseconds: (v * total).round()));
-                    },
-            );
-          },
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            activeTrackColor: scheme.primary,
+            inactiveTrackColor: tokens.hairlineColor,
+            thumbColor: scheme.primary,
+            overlayColor: scheme.primary.withValues(alpha: 0.12),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+            trackShape: const RoundedRectSliderTrackShape(),
+          ),
+          child: ValueListenableBuilder<Duration>(
+            valueListenable: player.positionTick,
+            builder: (context, pos, _) {
+              final total = player.duration.inMilliseconds;
+              final value = total <= 0
+                  ? 0.0
+                  : (pos.inMilliseconds / total).clamp(0.0, 1.0);
+              return Slider(
+                value: value,
+                onChanged: total <= 0
+                    ? null
+                    : (v) {
+                        player.seek(
+                          Duration(milliseconds: (v * total).round()),
+                        );
+                      },
+              );
+            },
+          ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1266,238 +1471,229 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 功能图标带（进度条上方，拇指区上沿）：收藏 / 定时 / 文稿 /
-/// 缓存 / 更多 —— 无背景、仅保留图标，文字信息收进 tooltip（长按可见并供无障碍
-/// 朗读），「非默认值」以主色 + 6dp 状态点提示。倍速（文字）、章节分居
-/// 传输行两侧。播放顺序切换已移除（设置页「默认播放模式」收口）。
-class _ControlBand extends StatelessWidget {
-  const _ControlBand({
+/// 传输控件：上一章 / 播放 / 下一章，居中一条，不做两侧夹带。
+class _TransportBar extends StatelessWidget {
+  const _TransportBar({required this.player});
+
+  final PlayerService player;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          onPressed: player.hasPrev ? player.previous : null,
+          tooltip: '上一章',
+          iconSize: 32,
+          color: scheme.onSurfaceVariant,
+          icon: const Icon(Icons.skip_previous_rounded),
+        ),
+        const SizedBox(width: 24),
+        _PlayButton(player: player),
+        const SizedBox(width: 24),
+        IconButton(
+          onPressed: player.hasNext ? player.next : null,
+          tooltip: '下一章',
+          iconSize: 32,
+          color: scheme.onSurfaceVariant,
+          icon: const Icon(Icons.skip_next_rounded),
+        ),
+      ],
+    );
+  }
+}
+
+/// 底部工具栏：一块雾面玻璃浮层，图标在上、小字在下（收藏 / 定时 /
+/// 倍速 / 文稿 / 缓存 / 更多）。
+///
+/// 播客没有文稿与离线缓存，两个入口整体不渲染，其余按剩余宽度均分。
+/// 非默认状态（已收藏 / 定时中 / 非 1 倍速 / 文稿视图 / 已缓存）图标着主色。
+class _ActionDock extends StatelessWidget {
+  const _ActionDock({
     required this.player,
     required this.album,
+    required this.isPodcast,
     required this.showTranscript,
     required this.onToggleTranscript,
   });
 
   final PlayerService player;
   final Album? album;
-
-  /// 文稿视图开关（true 时图标着主色）
+  final bool isPodcast;
   final bool showTranscript;
   final VoidCallback onToggleTranscript;
 
   @override
   Widget build(BuildContext context) {
+    final shelf = context.watch<ShelfController>();
+    final offline = context.watch<OfflineCacheService>();
+    final a = album;
+    final inShelf = a != null && shelf.has(a.id);
     final sleepOn = player.hasSleepTimer || player.stopAtChapterEnd;
+    final chapter = player.currentChapter;
+    final cached = chapter != null && offline.isDone(chapter.id);
 
-    return Row(
-      children: [
-        Expanded(child: _FavoriteAction(album: album)),
-        Expanded(
-          child: _IconAction(
+    return GlassPanel(
+      radius: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      child: Row(
+        children: [
+          _DockButton(
+            icon: inShelf
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+            label: inShelf ? '已收藏' : '收藏',
+            active: inShelf,
+            onTap: () async {
+              if (a == null) return;
+              final wasIn = shelf.has(a.id);
+              await shelf.toggle(a.id);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      wasIn ? '已移出书架：${a.title}' : '已加入书架：${a.title}',
+                    ),
+                    // 避让底部工具栏，不遮挡进度条/传输控件
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 140),
+                  ),
+                );
+            },
+          ),
+          _DockButton(
             icon: Icons.alarm_rounded,
-            tooltip: sleepOn ? '定时 ${_PlayerPageState._sleepLabel(player)}' : '定时关闭',
+            label: _PlayerPageState._sleepLabel(player),
             active: sleepOn,
             onTap: () => _PlayerPageState._showSleepSheet(context, player),
           ),
-        ),
-        Expanded(
-          child: _IconAction(
-            icon: Icons.menu_book_rounded,
-            tooltip: showTranscript ? '文稿（点击收起）' : '文稿',
-            active: showTranscript,
-            showBadge: false,
-            onTap: onToggleTranscript,
+          _DockButton(
+            icon: Icons.speed_rounded,
+            label: '${_PlayerPageState._rateText(player.rate)}x',
+            active: (player.rate - 1.0).abs() > 0.001,
+            onTap: () => _PlayerPageState._showSpeedSheet(context, player),
           ),
-        ),
-        Expanded(child: _CacheAction(player: player)),
-        Expanded(child: _MoreAction(album: album)),
-      ],
-    );
-  }
-}
-
-/// 倍速入口（传输行左侧）：直接显示当前倍速文字（同类产品惯例），
-/// 一眼可读当前值，点按弹倍速面板。
-class _SpeedLabel extends StatelessWidget {
-  const _SpeedLabel({required this.player});
-
-  final PlayerService player;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final on = (player.rate - 1.0).abs() > 0.001;
-    return Tooltip(
-      message: '倍速 ${player.rateLabel}',
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: () => _PlayerPageState._showSpeedSheet(context, player),
-        child: SizedBox(
-          width: 56,
-          height: 48,
-          child: Center(
-            child: Text(
-              player.rateLabel,
-              style: tokens.captionStyle.copyWith(
-                color: on ? scheme.primary : scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
+          if (!isPodcast)
+            _DockButton(
+              icon: Icons.menu_book_rounded,
+              label: showTranscript ? '封面' : '文稿',
+              active: showTranscript,
+              onTap: onToggleTranscript,
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 缓存入口：下载图标；当前章节已缓存后变 ✓ 并着主色（状态即语义）。
-/// 点按弹「缓存本章 / 整本缓存」面板（PRD §5.8 离线缓存）。
-class _CacheAction extends StatelessWidget {
-  const _CacheAction({required this.player});
-
-  final PlayerService player;
-
-  @override
-  Widget build(BuildContext context) {
-    final offline = context.watch<OfflineCacheService>();
-    final chapter = player.currentChapter;
-    final done = chapter != null && offline.isDone(chapter.id);
-    return _IconAction(
-      icon: done ? Icons.download_done_rounded : Icons.download_rounded,
-      tooltip: done ? '本章已缓存' : '缓存',
-      active: done,
-      showBadge: false, // ✓ 图标本身已表达完成态
-      onTap: () => _PlayerPageState._showCacheSheet(context, player, offline),
-    );
-  }
-}
-
-/// 更多入口：纵向三点弹出菜单（暂含「查看专辑」）。
-/// 菜单动作不打断播放：[PlayerService] 为全局单例，与路由无关。
-class _MoreAction extends StatelessWidget {
-  const _MoreAction({required this.album});
-
-  final Album? album;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return PopupMenuButton<String>(
-      tooltip: '更多',
-      iconSize: 22,
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      icon: Icon(
-        Icons.more_vert_rounded,
-        size: 22,
-        color: scheme.onSurfaceVariant,
-      ),
-      onSelected: (v) {
-        if (v != 'album') return;
-        final id = album?.id;
-        if (id == null) return;
-        // push 压栈：看完专辑可返回播放页，播放全程不断
-        context.push('/album/$id');
-      },
-      itemBuilder: (_) => [
-        // 无专辑信息时置灰（Q4），入口位置保持稳定
-        PopupMenuItem(
-          value: 'album',
-          enabled: album != null,
-          child: const Text('查看专辑'),
-        ),
-      ],
-    );
-  }
-}
-
-/// 图标功能项：48×48 点击热区 + tooltip 语义 + 可选状态点。
-class _IconAction extends StatelessWidget {
-  const _IconAction({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.active = false,
-    this.showBadge = true,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  /// 非默认状态：图标着主色（可选加状态点）
-  final bool active;
-
-  /// 是否在右上角渲染 6dp 状态点
-  final bool showBadge;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = active ? scheme.primary : scheme.onSurfaceVariant;
-    return IconButton(
-      onPressed: onTap,
-      tooltip: tooltip,
-      iconSize: 22,
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      color: color,
-      icon: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          Icon(icon, size: 22, color: color),
-          if (active && showBadge)
-            Positioned(
-              top: -2,
-              right: -4,
-              child: Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.primary,
-                ),
-              ),
+          if (!isPodcast)
+            _DockButton(
+              icon: cached
+                  ? Icons.download_done_rounded
+                  : Icons.download_rounded,
+              label: cached ? '已缓存' : '缓存',
+              active: cached,
+              onTap: () =>
+                  _PlayerPageState._showCacheSheet(context, player, offline),
             ),
+          _DockMenu(album: album),
         ],
       ),
     );
   }
 }
 
-/// 收藏（书架）入口：实心/描边心形即时表达状态，点击弹 Snackbar 确认。
-class _FavoriteAction extends StatelessWidget {
-  const _FavoriteAction({required this.album});
+/// 工具栏单项：48 高、图标 + 10.5px 标签，点击热区铺满等分格。
+class _DockButton extends StatelessWidget {
+  const _DockButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: _DockContent(icon: icon, label: label, active: active),
+      ),
+    );
+  }
+}
+
+/// 更多入口：纵向三点 → 弹出菜单（暂含「查看专辑」），不打断播放。
+class _DockMenu extends StatelessWidget {
+  const _DockMenu({required this.album});
 
   final Album? album;
 
   @override
   Widget build(BuildContext context) {
-    // watch：收藏状态实时反映（加入/取消书架）
-    final shelf = context.watch<ShelfController>();
-    final a = album;
-    final inShelf = a != null && shelf.has(a.id);
-    return _IconAction(
-      icon: inShelf ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-      tooltip: inShelf ? '已收藏' : '加入书架',
-      active: inShelf,
-      showBadge: false, // 实心心形已足够表达状态
-      onTap: () async {
-        if (a == null) return;
-        final wasIn = shelf.has(a.id);
-        await shelf.toggle(a.id);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(wasIn ? '已移出书架：${a.title}' : '已加入书架：${a.title}'),
-              // 悬浮避让底部拇指区控制簇，不遮挡进度条/传输控件
-              margin: const EdgeInsets.fromLTRB(16, 0, 16, 240),
+    return Expanded(
+      child: PopupMenuButton<String>(
+        tooltip: '更多',
+        padding: EdgeInsets.zero,
+        onSelected: (v) {
+          if (v != 'album') return;
+          final id = album?.id;
+          if (id == null) return;
+          // push 压栈：看完专辑可返回播放页，播放全程不断
+          context.push('/album/$id');
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: 'album',
+            enabled: album != null,
+            child: const Text('查看专辑'),
+          ),
+        ],
+        child: const _DockContent(icon: Icons.more_horiz_rounded, label: '更多'),
+      ),
+    );
+  }
+}
+
+class _DockContent extends StatelessWidget {
+  const _DockContent({
+    required this.icon,
+    required this.label,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 22, color: color),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tokens.captionStyle.copyWith(
+              fontSize: 10.5,
+              height: 1.1,
+              color: color,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
             ),
-          );
-      },
+          ),
+        ],
+      ),
     );
   }
 }

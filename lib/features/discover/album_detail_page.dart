@@ -8,6 +8,7 @@ import '../../app/di.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../core/api/discover_source.dart';
+import '../../core/api/podcast_source.dart';
 import '../../core/domain/album.dart';
 import '../../core/domain/records.dart';
 import '../../core/services/offline/offline_cache_service.dart';
@@ -28,7 +29,11 @@ import 'album_card.dart';
 /// 数据来源（按优先级）：
 /// 1. 本地 `album` / `chapter` 表（播放过/发现页卡片落库即有缓存，秒开）；
 /// 2. [DiscoverSource.upNameOf] 补齐合集缺失的 UP 名（card 接口，KV 缓存）；
-/// 3. [AlbumSource] 现取（多 P 用 `view.pages`，合集用 archives 列表）。
+/// 3. [AlbumCatalog] 现取（B 站多 P 用 `view.pages`、合集用 archives 列表；
+///    播客走 iTunes lookup 取单集）。
+///
+/// 播客（[ContentSource.apple]）的形态差异：单集默认倒序、显示更新频率与
+/// 「更新 N 集」提示、不提供整本缓存（v1 播客不做离线）。
 class AlbumDetailPage extends StatefulWidget {
   const AlbumDetailPage({super.key, required this.albumId});
 
@@ -47,6 +52,9 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   bool _descending = false;
   String? _error;
 
+  /// 播客：本次进页测得的新集数（用上次水位算，展示后把水位推到当下）。
+  int _newEpisodes = 0;
+
   /// 章节展示/播放顺序：倒序时整体反转（影响目录显示与播放队列）。
   List<Chapter> get _orderedChapters =>
       _descending ? _chapters.reversed.toList() : _chapters;
@@ -63,33 +71,48 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
           ? SourceType.series
           : SourceType.multiPart;
 
+  /// 来源判定：本地已有记录看 [Album.source]，否则看 id 前缀。
+  ContentSource _sourceOf(Album? album) =>
+      album?.source ?? ContentSourceX.fromAlbumId(widget.albumId);
+
   Future<void> _load() async {
     final services = context.read<AppServices>();
 
     // 1) 本地缓存优先（发现页卡片已入库 / 播放过）
     var album = services.daos.albums.get(widget.albumId);
     var chapters = services.daos.chapters.byAlbum(widget.albumId);
+    final source = _sourceOf(album);
+    final isPodcast = source == ContentSource.apple;
 
-    if (album == null || chapters.isEmpty) {
+    // 播客每次都刷新：单集是持续更新的，缓存只作弱网兜底，
+    // 否则「新集」永远发现不了。
+    if (album == null || chapters.isEmpty || isPodcast) {
       // 2) 现取
       try {
-        final bundle = await services.albums.load(
+        final bundle = await services.catalog.load(
           id: widget.albumId,
           sourceType: _sourceType,
+          source: source,
           categoryId: album?.categoryId ?? '',
           upMid: album?.upMid ?? 0,
+          cached: album,
         );
         album = bundle.album;
         chapters = bundle.chapters;
         await services.daos.albums.upsert(bundle.album);
         await services.daos.chapters.upsertAll(bundle.chapters);
       } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _error = '$e';
-          _loading = false;
-        });
-        return;
+        // 播客有旧缓存就先用着（列表照常可播已缓存的集），不整页报错
+        if (isPodcast && album != null && chapters.isNotEmpty) {
+          // 弱网兜底：保留缓存内容，用户仍可播放已解析过的单集
+        } else {
+          if (!mounted) return;
+          setState(() {
+            _error = '$e';
+            _loading = false;
+          });
+          return;
+        }
       }
     }
 
@@ -103,10 +126,26 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     }
 
     if (!mounted) return;
+    var newEpisodes = 0;
+    if (isPodcast) {
+      // 新集 = 发布时间晚于「上次进详情页」的水位；算完立刻推水位，
+      // 所以书架上的数字角标只在「进页之前」出现。
+      final podcasts = services.podcasts;
+      newEpisodes = PodcastSource.newEpisodeCount(
+        chapters,
+        podcasts.lastCheckedAt(widget.albumId),
+      );
+      await podcasts.markChecked(widget.albumId);
+    }
+
+    if (!mounted) return;
     setState(() {
       _album = album;
       _chapters = chapters;
       _history = services.daos.playHistory.forAlbum(widget.albumId);
+      _newEpisodes = newEpisodes;
+      // 播客默认倒序：最新一集在最上面，符合播客的收听习惯
+      if (isPodcast) _descending = true;
       _loading = false;
     });
   }
@@ -152,6 +191,8 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     final player = context.read<PlayerService>();
     // watch：收藏状态变化实时反映（加入/取消书架）
     final shelf = context.watch<ShelfController>();
+    final isPodcast = album.source == ContentSource.apple;
+    final frequency = isPodcast ? _updateFrequency() : null;
 
     // 进度标记：chapterId → 历史；「在听」= 最近收听的章节
     final byChapter = {for (final h in _history) h.chapterId: h};
@@ -210,8 +251,9 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             SizedBox(height: tokens.spaceSm),
                             // UP 主名可点击 → 主播主页（M11）：仅当持有 mid 时
                             // 才可点，避免合集 meta 缺 mid 时跳到空页。
+                            // 播客没有 B 站主页，只展示主播名。
                             InkWell(
-                              onTap: album.upMid > 0
+                              onTap: !isPodcast && album.upMid > 0
                                   ? () => context.push('/up/${album.upMid}')
                                   : null,
                               borderRadius:
@@ -222,17 +264,19 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                                   Flexible(
                                     child: Text(
                                       album.upName.isEmpty
-                                          ? 'UP 主未知'
-                                          : album.upName,
+                                          ? (isPodcast ? '主播未知' : 'UP 主未知')
+                                          : (isPodcast
+                                              ? '主播 · ${album.upName}'
+                                              : album.upName),
                                       style: tokens.bodyStyle.copyWith(
-                                        color: album.upMid > 0
+                                        color: !isPodcast && album.upMid > 0
                                             ? scheme.primary
                                             : null,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  if (album.upMid > 0) ...[
+                                  if (!isPodcast && album.upMid > 0) ...[
                                     const SizedBox(width: 2),
                                     Icon(
                                       Icons.chevron_right_rounded,
@@ -247,13 +291,32 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                             Text(
                               [
                                 if (_chapters.isNotEmpty)
-                                  '${_chapters.length} 章',
+                                  isPodcast
+                                      ? '共 ${_chapters.length} 集'
+                                      : '${_chapters.length} 章',
                                 if (totalSec > 0) '总时长 ${_fmtTotal(totalSec)}',
-                                if (album.playCount > 0)
+                                if (!isPodcast && album.playCount > 0)
                                   '播放 ${_fmtPlay(album.playCount)}',
+                                ?frequency,
                               ].join(' · '),
                               style: tokens.captionStyle,
                             ),
+                            if (isPodcast && _chapters.length >= 200) ...[
+                              SizedBox(height: 4),
+                              Text(
+                                '仅展示最近 200 集（苹果接口上限），更早的单集暂不可播',
+                                style: tokens.captionStyle.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (isPodcast && _newEpisodes > 0) ...[
+                              SizedBox(height: tokens.spaceSm),
+                              InfoChip(
+                                '更新 $_newEpisodes 集',
+                                tone: StageTone.accent,
+                              ),
+                            ],
                             if (last != null) ...[
                               SizedBox(height: tokens.spaceSm),
                               InfoChip(
@@ -300,98 +363,85 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                     ),
                   ],
                   SizedBox(height: tokens.spaceMd),
-                  // 操作区（1 主 + 2 次）：主行动全宽置顶获得最大点击区，
-                  // 次行动等宽并排保持对称；层级与微信读书/Apple Books
-                  // 详情页一致（播放为主，收藏/缓存为辅）。
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton.icon(
-                      // 「播放全部」：立即进入播放页，装载/取址/开播与页面
-                      // 转场并行进行（playAlbum 入口同步置 loading，播放页
-                      // 第一帧即呈现装载态，不会闪过「未选择内容」空态）。
-                      // 播放逻辑与数据传递不变：仍是清空当前播放列表、导入
-                      // 本专辑列表并从第一集开播（fromStart，不走断点续播），
-                      // 失败由播放页展示错误态，与原先无论成败都 push 一致。
-                      onPressed: _orderedChapters.isEmpty
-                          ? null
-                          : () {
-                              context.push('/player');
-                              unawaited(player.playAlbum(album,
-                                  chapters: _orderedChapters, fromStart: true));
-                            },
-                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: const Text('播放全部'),
-                    ),
-                  ),
-                  SizedBox(height: tokens.spaceSm),
+// 操作区：**一个**主行动 + 至多两个圆形图标副行动。
+                  //
+                  // 原先「播放全部」通栏 + 收藏/整本缓存两个等宽通栏，三个
+                  // 48 高大按钮并排互相抢戏，也把首屏内容压下去。现在主行动
+                  // 吃满剩余宽度（播放是本页唯一必须显眼的事），收藏/缓存
+                  // 收成 52×52 圆形图标按钮，层级一眼可辨，更像成品。
                   Row(
                     children: [
                       Expanded(
                         child: SizedBox(
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final wasIn = shelf.has(album.id);
-                              await shelf.toggle(album.id);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context)
-                                ..hideCurrentSnackBar()
-                                ..showSnackBar(SnackBar(
-                                  content: Text(wasIn
-                                      ? '已移出书架：${album.title}'
-                                      : '已加入书架：${album.title}'),
-                                  // M7 修复遗留：收藏/播放钮在页首操作区，
-                                  // Snackbar 悬浮避让不遮挡页面内容
-                                  margin:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                                ));
-                            },
-                            icon: Icon(
-                              shelf.has(album.id)
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 18,
-                            ),
-                            label:
-                                Text(shelf.has(album.id) ? '已收藏' : '收藏'),
+                          height: 52,
+                          child: FilledButton.icon(
+                            // 「播放全部」：立即进入播放页，装载/取址/开播与
+                            // 页面转场并行进行（playAlbum 入口同步置 loading，
+                            // 播放页第一帧即呈现装载态，不会闪过空态）。
+                            // 播放逻辑不变：清空当前列表、导入本专辑并从第一集
+                            // 开播（fromStart，不走断点续播），失败由播放页兜底。
+                            onPressed: _orderedChapters.isEmpty
+                                ? null
+                                : () {
+                                    context.push('/player');
+                                    unawaited(player.playAlbum(album,
+                                        chapters: _orderedChapters,
+                                        fromStart: true));
+                                  },
+                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                            label: const Text('播放全部'),
                           ),
                         ),
                       ),
                       SizedBox(width: tokens.spaceSm),
-                      Expanded(
-                        child: SizedBox(
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            // M8 离线缓存：整本入队（状态进度见 我的 → 离线缓存）
-                            onPressed: _chapters.isEmpty
-                                ? null
-                                : () async {
-                                    final ok = await context
-                                        .read<OfflineCacheService>()
-                                        .cacheAlbum(
-                                          album,
-                                          _chapters,
-                                        );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context)
-                                      ..hideCurrentSnackBar()
-                                      ..showSnackBar(SnackBar(
-                                        content: Text(ok
-                                            ? '已加入缓存队列：${album.title}（${_chapters.length} 章）'
-                                            : OfflineCacheService
-                                                .wifiOnlyBlockedMessage),
-                                        margin: const EdgeInsets.fromLTRB(
-                                            16, 0, 16, 96),
-                                      ));
-                                  },
-                            icon: const Icon(
-                                Icons.download_for_offline_outlined,
-                                size: 18),
-                            label: const Text('整本缓存'),
-                          ),
-                        ),
+                      _RoundAction(
+                        icon: shelf.has(album.id)
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        tooltip: shelf.has(album.id) ? '已收藏' : '收藏',
+                        active: shelf.has(album.id),
+                        onTap: () async {
+                          final wasIn = shelf.has(album.id);
+                          await shelf.toggle(album.id);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(
+                              content: Text(wasIn
+                                  ? '已移出书架：${album.title}'
+                                  : '已加入书架：${album.title}'),
+                              margin:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                            ));
+                        },
                       ),
+                      // v1 播客不做离线缓存：连图标都不出现
+                      if (!isPodcast) ...[
+                        SizedBox(width: tokens.spaceSm),
+                        _RoundAction(
+                          icon: Icons.download_for_offline_outlined,
+                          tooltip: '缓存整本',
+                          onTap: _chapters.isEmpty
+                              ? null
+                              : () async {
+                                  // M8 离线缓存：整本入队（进度见 我的 → 离线缓存）
+                                  final ok = await context
+                                      .read<OfflineCacheService>()
+                                      .cacheAlbum(album, _chapters);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(SnackBar(
+                                      content: Text(ok
+                                          ? '已加入缓存队列：${album.title}（${_chapters.length} 章）'
+                                          : OfflineCacheService
+                                              .wifiOnlyBlockedMessage),
+                                      margin: const EdgeInsets.fromLTRB(
+                                          16, 0, 16, 96),
+                                    ));
+                                },
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -401,7 +451,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
           SliverToBoxAdapter(
             // 与页内其他区块同一条 16px 左右基准线，标题行不贴边
             child: SectionTitle(
-              '章节目录',
+              album.source == ContentSource.apple ? '单集列表' : '章节目录',
               padding: EdgeInsets.fromLTRB(
                 tokens.spaceMd,
                 tokens.spaceMd,
@@ -474,6 +524,14 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       (false, > 0) => ('在听 $percent%', scheme.primary),
       _ => ('未听', scheme.onSurfaceVariant),
     };
+    // 播客更关心「哪天发的」，比「未听」更有信息量
+    final date = chapter.releaseAt > 0 ? _fmtDate(chapter.releaseAt) : '';
+
+    final (mark_, markColor_) = switch ((date.isNotEmpty, mark)) {
+      (true, '未听') => (date, markColor),
+      (true, _) => ('$mark · $date', markColor),
+      _ => (mark, markColor),
+    };
 
     return Column(
       children: [
@@ -503,7 +561,10 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: Text(mark, style: tokens.captionStyle.copyWith(color: markColor)),
+          subtitle: Text(
+            mark_,
+            style: tokens.captionStyle.copyWith(color: markColor_),
+          ),
           trailing: Text(
             _fmtDur(chapter.durationSec),
             style: tokens.captionStyle,
@@ -526,6 +587,35 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     return fmtClock(Duration(seconds: sec));
   }
 
+  /// 更新频率：按最近单集间隔的中位数粗判（播客最常见的四种节奏）。
+  ///
+  /// 只在拿到 ≥3 集时判断；不足 3 集返回 null（不展示）。
+  String? _updateFrequency() {
+    final times = [
+      for (final c in _chapters)
+        if (c.releaseAt > 0) c.releaseAt,
+    ]..sort();
+    if (times.length < 3) return null;
+    final gaps = <int>[
+      for (var i = 1; i < times.length; i++) times[i] - times[i - 1],
+    ]..sort();
+    final days = gaps[gaps.length ~/ 2] / Duration.millisecondsPerDay;
+    if (days <= 1.5) return '每日更新';
+    if (days <= 4) return '每周多更';
+    if (days <= 10) return '每周更新';
+    if (days <= 20) return '隔周更新';
+    if (days <= 45) return '每月更新';
+    return '不定期更新';
+  }
+
+  /// `2026-12-10`
+  static String _fmtDate(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '${d.year}-$m-$day';
+  }
+
   static String _fmtTotal(int sec) {
     final h = sec ~/ 3600;
     final m = (sec % 3600) ~/ 60;
@@ -536,5 +626,65 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   static String _fmtPlay(int play) {
     if (play >= 10000) return '${(play / 10000).toStringAsFixed(1)} 万';
     return '$play';
+  }
+}
+
+/// 副行动按钮：52×52 圆角方形（16 圆角）、图标 + tooltip，激活态用主色浅底。
+///
+/// 详情页只有「播放」值得做成通栏主按钮；收藏/整本缓存属于低频次动作，
+/// 收成图标按钮既省首屏空间，也让页面的行动层级更清楚。
+/// 形状用圆角方形而非正圆——雾面极简皮肤里所有控件共用同一套圆角语言。
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = onTap != null;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(
+        color: active
+            ? scheme.primary.withValues(alpha: 0.32)
+            : tokens.hairlineColor,
+      ),
+    );
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active
+            ? scheme.primary.withValues(alpha: 0.14)
+            : scheme.surfaceContainer,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: Icon(
+              icon,
+              size: 21,
+              color: active
+                  ? scheme.primary
+                  : (enabled
+                      ? scheme.onSurfaceVariant
+                      : scheme.onSurfaceVariant.withValues(alpha: 0.4)),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

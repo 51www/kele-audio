@@ -13,7 +13,9 @@ import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../app/widgets/local_cover_image.dart';
 import '../../app/widgets/recent_records.dart';
+import '../../core/api/album_catalog.dart';
 import '../../core/api/album_source.dart';
+import '../../core/api/podcast_source.dart';
 import '../../core/data/dao_demo.dart';
 import '../../core/data/daos.dart';
 import '../../core/data/local_database.dart';
@@ -199,16 +201,14 @@ class _ShelfPageState extends State<ShelfPage> {
 
   /// 缺专辑信息的收藏：按 id 现拉元数据 + 曲目并合并入库。
   /// 离线/音源失效时返回 null（由 [_resume] 给出明确提示与重试）。
+  ///
+  /// 走 [AlbumCatalog] 而不是直接用 [AlbumSource]：收藏里可能混着播客节目
+  /// （`apple:show:` 前缀），门面会按 id 自动分发。
   Future<Album?> _fetchAlbumMeta(String albumId) async {
-    final source = context.read<AlbumSource>();
+    final source = context.read<AlbumCatalog>();
     final daos = context.read<Daos>();
-    final isSeries =
-        albumId.startsWith('season:') || albumId.startsWith('series:');
     try {
-      final bundle = await source.load(
-        id: albumId,
-        sourceType: isSeries ? SourceType.series : SourceType.multiPart,
-      );
+      final bundle = await source.loadById(albumId);
       await daos.albums.upsert(bundle.album);
       if (bundle.chapters.isNotEmpty) {
         await daos.chapters.upsertAll(bundle.chapters);
@@ -890,12 +890,29 @@ class _ShelfPageState extends State<ShelfPage> {
                       onLongPress: () => _startSelectingBook(book.id),
                     );
                   case _AlbumEntry(:final view):
+                    // 播客：左上角话筒角标，有新集时叠数字（进详情页后清零）
+                    final isPodcast =
+                        view.album?.source == ContentSource.apple;
+                    final newCount = isPodcast
+                        ? PodcastSource.newEpisodeCount(
+                            context
+                                .read<Daos>()
+                                .chapters
+                                .byAlbum(view.item.albumId),
+                            context
+                                .read<PodcastSource>()
+                                .lastCheckedAt(view.item.albumId),
+                          )
+                        : 0;
                     return _ShelfCard(
                       cover: CoverImage(url: view.coverUrl, title: view.title),
-                      badge: const _CoverBadge.icon(
-                        Icons.headphones_rounded,
-                        semanticLabel: '收藏专辑',
-                      ),
+                      badge: isPodcast
+                          ? _PodcastBadge(newCount: newCount)
+                          : const _CoverBadge.icon(
+                              Icons.headphones_rounded,
+                              semanticLabel: '收藏专辑',
+                            ),
+                      badgeOnTop: isPodcast,
                       title: view.title,
                       progress: view.totalChapters > 0
                           ? '已听 ${view.finishedCount}/${view.totalChapters}'
@@ -1101,6 +1118,7 @@ class _ShelfCard extends StatelessWidget {
     required this.cover,
     required this.badge,
     required this.title,
+    this.badgeOnTop = false,
     required this.progress,
     required this.progressColor,
     required this.selecting,
@@ -1113,6 +1131,9 @@ class _ShelfCard extends StatelessWidget {
 
   /// 封面内角标：不占文本行，也不改变卡片等高。
   final Widget badge;
+
+  /// 角标位置：默认右下（集数/格式），播客放左上（多选态让位给勾选圈）。
+  final bool badgeOnTop;
 
   final String title;
   final String progress;
@@ -1144,7 +1165,14 @@ class _ShelfCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     cover,
-                    Positioned(right: 4, bottom: 4, child: badge),
+                    if (badgeOnTop)
+                      Positioned(
+                        left: 4,
+                        top: 4,
+                        child: selecting ? const SizedBox.shrink() : badge,
+                      )
+                    else
+                      Positioned(right: 4, bottom: 4, child: badge),
                     if (selecting)
                       Positioned(
                         left: 4,
@@ -1231,6 +1259,61 @@ class _CoverBadge extends StatelessWidget {
   }
 }
 
+/// 播客角标：「播客」图标（与发现页切换按钮同一符号，不用话筒）；
+/// 有新集时在右侧叠一个数字标签（>9 显示 9+）。
+class _PodcastBadge extends StatelessWidget {
+  const _PodcastBadge({required this.newCount});
+
+  final int newCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: newCount > 0 ? '播客，更新 $newCount 集' : '播客',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.surface.withValues(alpha: 0.86),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Icon(
+              Icons.podcasts_rounded,
+              size: 12,
+              color: scheme.onSurface,
+            ),
+          ),
+          if (newCount > 0) ...[
+            const SizedBox(width: 3),
+            Container(
+              constraints: const BoxConstraints(minWidth: 14),
+              height: 14,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              child: Text(
+                newCount > 9 ? '9+' : '$newCount',
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.0,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onPrimary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// 多选态勾选圈：叠在封面左上角，带半透明底保证在任何封面上可见。
 class _SelectDot extends StatelessWidget {
   const _SelectDot({required this.selected});
@@ -1275,32 +1358,31 @@ class _BookCover extends StatelessWidget {
     return localCoverImage(path: coverPath, placeholder: placeholder);
   }
 
+  /// 与发现页卡片一致的纸底 + 灰墨首字占位（朴素皮肤下不再用主题色渐变）。
   Widget _letterCover(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final initial = book.title.trim().isEmpty
         ? '书'
         : book.title.trim().characters.first;
 
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primary.withValues(alpha: 0.85),
-            scheme.secondary.withValues(alpha: 0.65),
-          ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const Image(
+          image: AssetImage('assets/images/cover_paper.png'),
+          fit: BoxFit.cover,
         ),
-      ),
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: scheme.onPrimary,
-          fontSize: 30,
-          fontWeight: FontWeight.w800,
+        Center(
+          child: Text(
+            initial,
+            style: const TextStyle(
+              color: Color(0xFF8A7A66),
+              fontSize: 30,
+              fontWeight: FontWeight.w600,
+              height: 1.0,
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }

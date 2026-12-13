@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/app_tokens.dart';
+import '../../app/widgets/glass_panel.dart';
 import '../../app/widgets/cover_progress_avatar.dart';
 import '../../core/services/mini_player_controller.dart';
 import '../../core/services/player/player_service.dart';
@@ -80,10 +81,11 @@ class MiniPlayer extends StatelessWidget {
     // 双保险：无播放内容不渲染（MiniPlayerSlot 已按 visible 挂载，此处兜底）
     if (!state.hasTask) return const SizedBox.shrink();
 
-    // 反相胶囊：浅色主题下是深棕胶囊，深色主题下是暖白胶囊——
-    // 颜色全部来自 ColorScheme，天然适配儿童模式（M6 换主题即可）。
-    final bg = scheme.onSurface;
-    final fg = scheme.surface;
+    // 雾面极简：播放条是一块**圆角矩形**玻璃（20 圆角），不再用反相胶囊。
+    // 玻璃本身来自主题 token（白 6% 填充 + 1px 亮边），文字用常规前景色，
+    // 强调色（播放键、进度弧）统一取主色，深/浅主题自动适配。
+    final bg = scheme.surfaceContainer;
+    final fg = scheme.onSurface;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -92,104 +94,107 @@ class MiniPlayer extends StatelessWidget {
         tokens.spaceMd,
         tokens.spaceXs + bottomGap,
       ),
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(tokens.radiusPill),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(tokens.radiusPill),
-          // push 进入播放页（go 会清空导航栈，导致播放页向下按钮无栈可弹）
-          onTap: () => AppRouter.router.push('/player'),
-          // 高度下限 56（正好容纳 42 的圆形封面 + 上下 7 内边距）；
-          // 标题/副标题均单行省略，条高恒定、不随文本长度变化。
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
-              child: Row(
-                children: [
-                  // 圆形封面 + 沿封面外轮廓的章节进度环 + 播放/暂停状态徽标
-                  CoverProgressAvatar(
-                    coverUrl: state.coverUrl,
-                    progress: state.progress,
-                    playing: state.playing,
-                    background: bg,
-                    foreground: fg,
-                    accent: scheme.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    // 与 NavigationBar 同策略：钳制系统字号放大倍数，
-                    // 否则大字号下两行字会变成五六行、把播放条撑得很高。
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.2,
-                      child: Column(
-                        // min：播放条在底栏槽位里收到的是有界高度，
-                        // 默认 max 会让整条胶囊被拉满屏（二级页特别明显）。
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 专辑名单行显示，超出省略号截断：标题区高度固定，
-                          // 不同长度文本下播放条布局保持稳定。
-                          Text(
-                            state.albumTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.bodyStyle.copyWith(
-                              color: fg,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              height: 1.2,
+      child: GlassPanel(
+        radius: 20,
+        blur: 22,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            // push 进入播放页（go 会清空导航栈，导致播放页向下按钮无栈可弹）
+            onTap: () => AppRouter.router.push('/player'),
+            // 高度下限 56（正好容纳 42 的圆形封面 + 上下 7 内边距）；
+            // 标题/副标题均单行省略，条高恒定、不随文本长度变化。
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
+                child: Row(
+                  children: [
+                    // 圆形封面 + 沿封面外轮廓的章节进度环 + 播放/暂停状态徽标
+                    CoverProgressAvatar(
+                      coverUrl: state.coverUrl,
+                      progress: state.progress,
+                      playing: state.playing,
+                      background: bg,
+                      foreground: fg,
+                      accent: scheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      // 与 NavigationBar 同策略：钳制系统字号放大倍数，
+                      // 否则大字号下两行字会变成五六行、把播放条撑得很高。
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.2,
+                        child: Column(
+                          // min：播放条在底栏槽位里收到的是有界高度，
+                          // 默认 max 会让整条胶囊被拉满屏（二级页特别明显）。
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 专辑名单行显示，超出省略号截断：标题区高度固定，
+                            // 不同长度文本下播放条布局保持稳定。
+                            Text(
+                              state.albumTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.bodyStyle.copyWith(
+                                color: fg,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                height: 1.2,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            state.chapterTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.captionStyle.copyWith(
-                              color: fg.withValues(alpha: 0.66),
-                              height: 1.25,
+                            const SizedBox(height: 2),
+                            Text(
+                              state.chapterTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.captionStyle.copyWith(
+                                color: fg.withValues(alpha: 0.66),
+                                height: 1.25,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: state.playing ? '暂停' : '播放',
-                    onPressed: () {
-                      // 播放/暂停均原地生效，不离开当前页；
-                      // 跳转播放页只能通过点播放条的其他区域触发
-                      if (state.playing) {
-                        unawaited(player.pause());
-                      } else {
-                        unawaited(player.play());
-                      }
-                    },
-                    icon: Icon(
-                      state.playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      color: scheme.primary,
-                      size: 30,
+                    IconButton(
+                      tooltip: state.playing ? '暂停' : '播放',
+                      onPressed: () {
+                        // 播放/暂停均原地生效，不离开当前页；
+                        // 跳转播放页只能通过点播放条的其他区域触发
+                        if (state.playing) {
+                          unawaited(player.pause());
+                        } else {
+                          unawaited(player.play());
+                        }
+                      },
+                      icon: Icon(
+                        state.playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: scheme.primary,
+                        size: 30,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '关闭播放条',
-                    onPressed: () {
-                      // 关闭 = 正在播先暂停（不留下无条的后台播放）+ 收起；
-                      // 下次点某一集 / 播放全部 / 续播时自动重新显示
-                      if (state.playing) unawaited(player.pause());
-                      controller.close();
-                    },
-                    icon: Icon(
-                      Icons.close_rounded,
-                      color: fg.withValues(alpha: 0.55),
-                      size: 20,
+                    IconButton(
+                      tooltip: '关闭播放条',
+                      onPressed: () {
+                        // 关闭 = 正在播先暂停（不留下无条的后台播放）+ 收起；
+                        // 下次点某一集 / 播放全部 / 续播时自动重新显示
+                        if (state.playing) unawaited(player.pause());
+                        controller.close();
+                      },
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: fg.withValues(alpha: 0.5),
+                        size: 20,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

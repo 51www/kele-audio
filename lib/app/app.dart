@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/api/api_config.dart';
+import '../core/api/album_catalog.dart';
 import '../core/api/album_source.dart';
+import '../core/api/api_config.dart';
 import '../core/api/bili_client.dart';
 import '../core/api/content_config.dart';
 import '../core/api/discover_source.dart';
 import '../core/api/play_url_service.dart';
+import '../core/api/podcast_source.dart';
 import '../core/api/subtitle_source.dart';
 import '../core/data/daos.dart';
 import '../core/data/discover_cache.dart';
@@ -87,6 +89,8 @@ class KeleApp extends StatelessWidget {
         Provider<Daos>.value(value: services.daos),
         Provider<PlayUrlService>.value(value: services.playUrl),
         Provider<AlbumSource>.value(value: services.albums),
+        Provider<PodcastSource>.value(value: services.podcasts),
+        Provider<AlbumCatalog>.value(value: services.catalog),
         Provider<SubtitleSource>.value(value: services.subtitle),
         Provider<ContentConfig>.value(value: services.content),
         ChangeNotifierProvider<OfflineCacheService>.value(
