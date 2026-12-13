@@ -55,3 +55,6 @@ ios
 android/app/dev-key.properties
 docs/shortscreen 
 pubspec.yaml 
+
+# Web 部署包里的静态产物（构建生成，不入库）
+deploy/trae/public/

@@ -34,6 +34,7 @@ import 'di.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
+import 'web_frame.dart';
 
 /// 根组件：DI 装配 + 主题 + 路由。
 class KeleApp extends StatelessWidget {
@@ -110,6 +111,9 @@ class KeleApp extends StatelessWidget {
             theme: AppTheme.of(themeController.preset),
             themeMode: ThemeMode.light,
             routerConfig: AppRouter.router,
+            // Web / 宽屏：把手机版式收成居中窄栏（见 WebFrame）。
+            builder: (context, child) =>
+                WebFrame(child: child ?? const SizedBox.shrink()),
           );
         },
       ),
