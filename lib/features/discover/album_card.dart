@@ -88,35 +88,41 @@ extension on Widget {
   );
 }
 
+/// 封面缺失时的占位：米白纸底（与播放页封面占位同一张纸）+ 首字。
+///
+/// 不再用主题色渐变块：粉/紫满色块在朴素皮肤里太跳，纸底+灰墨字更像书脊。
 class _LetterCover extends StatelessWidget {
   const _LetterCover({required this.title, this.borderRadius});
 
   final String title;
   final BorderRadius? borderRadius;
 
+  /// 纸底图裁自封面占位图的一块纯纸区（无人像/图标），可任意裁切拉伸。
+  static const String paperAsset = 'assets/images/cover_paper.png';
+
+  /// 灰墨字色，与纸底同温，不随主题跳色（深色主题下纸仍是纸）。
+  static const Color inkColor = Color(0xFF8A7A66);
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primary.withValues(alpha: 0.85),
-            scheme.secondary.withValues(alpha: 0.65),
-          ],
-        ),
-        borderRadius: borderRadius,
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        title.isEmpty ? '书' : title.characters.first,
-        style: TextStyle(
-          color: scheme.onPrimary,
-          fontSize: 34,
-          fontWeight: FontWeight.w800,
-        ),
+    return ClipRRect(
+      borderRadius: borderRadius ?? BorderRadius.zero,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Image(image: AssetImage(paperAsset), fit: BoxFit.cover),
+          Center(
+            child: Text(
+              title.isEmpty ? '书' : title.characters.first,
+              style: const TextStyle(
+                color: inkColor,
+                fontSize: 30,
+                fontWeight: FontWeight.w600,
+                height: 1.0,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

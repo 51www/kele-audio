@@ -1314,32 +1314,31 @@ class _BookCover extends StatelessWidget {
     return localCoverImage(path: coverPath, placeholder: placeholder);
   }
 
+  /// 与发现页卡片一致的纸底 + 灰墨首字占位（朴素皮肤下不再用主题色渐变）。
   Widget _letterCover(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final initial = book.title.trim().isEmpty
         ? '书'
         : book.title.trim().characters.first;
 
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primary.withValues(alpha: 0.85),
-            scheme.secondary.withValues(alpha: 0.65),
-          ],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const Image(
+          image: AssetImage('assets/images/cover_paper.png'),
+          fit: BoxFit.cover,
         ),
-      ),
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: scheme.onPrimary,
-          fontSize: 30,
-          fontWeight: FontWeight.w800,
+        Center(
+          child: Text(
+            initial,
+            style: const TextStyle(
+              color: Color(0xFF8A7A66),
+              fontSize: 30,
+              fontWeight: FontWeight.w600,
+              height: 1.0,
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
