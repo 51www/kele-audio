@@ -529,12 +529,6 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   Future<void> _showImportMenu() async {
-    // Web 端只有浏览器内存里的字节、没有本机文件系统，本地书（EPUB 等）
-    // 的解析/存储链路稳定性不可控，入口只保留网页文章导入。
-    if (kIsWeb) {
-      await _importWebLink();
-      return;
-    }
     final action = await showModalBottomSheet<_ImportAction>(
       context: context,
       showDragHandle: true,
@@ -1220,12 +1214,10 @@ class _ShelfPageState extends State<ShelfPage> {
                     ? shelfEmptySpec.title
                     : '「${_filter.label}」里还没有内容',
                 message: _filter == _ShelfFilter.all
-                    ? (kIsWeb
-                        ? '粘贴网页文章链接（公众号 / 新闻 / 博客）即可离线阅读，\n或在专辑详情页点「加入书架」，内容会一起排在这里。'
-                        : shelfEmptySpec.message)
+                    ? shelfEmptySpec.message
                     : '换一个类型看看，或把内容收进书架（右上角图标可切回「全部」）。',
                 actionLabel: _filter == _ShelfFilter.all
-                    ? (kIsWeb ? '导入网页链接' : shelfEmptySpec.actionLabel)
+                    ? shelfEmptySpec.actionLabel
                     : null,
                 onAction: _showImportMenu,
               ),

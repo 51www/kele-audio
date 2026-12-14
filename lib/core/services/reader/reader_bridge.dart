@@ -341,8 +341,15 @@ class ReaderBridge {
       }
       await _eval('window.reader.finishLoad(${jsonEncode(fileName)})');
       return await completer.future.timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => false,
+        const Duration(seconds: 60),
+        onTimeout: () {
+          // Web 端最容易踩的是「桥没通」：evaluateJavascript 静默返回 null，
+          // 阅读器永远等不到字节。把原因写进 lastLoadError，页面能直接显示。
+          lastLoadError = kIsWeb
+              ? '阅读器 60 秒内没有拿到书籍数据（Web 桥接异常或文件过大）'
+              : '阅读器 60 秒内没有完成解析';
+          return false;
+        },
       );
     } finally {
       if (identical(_loadCompleter, completer)) _loadCompleter = null;

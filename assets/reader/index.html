@@ -69,19 +69,48 @@ const view = document.getElementById('view')
 const status = document.getElementById('status')
 
 // ---- 桥：JS -> Dart ----------------------------------------------------
-// 优先用 flutter_inappwebview 的 callHandler（Android/iOS 等原生端）；
-// Web 端没有 callHandler，退回 postMessage 交给父页面（Flutter Web）转发。
+// 原生端（Android/iOS）：flutter_inappwebview 的 callHandler。
+// Web 端（本页在 iframe 里）：必须走 postMessage 交给父页面（Flutter Web）。
+// 注意不能只看 callHandler 是否存在——插件在 Web 端也会给 iframe 注入
+// 一个 callHandler，但它没有 Dart 侧注册的处理器，消息会被静默吞掉，
+// 表现为「标题/页码不刷新、一直卡在正在打开」。
 function post(name, payload) {
   const msg = { name, payload: payload ?? null, ts: Date.now() }
-  let sent = false
-  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
-    try { window.flutter_inappwebview.callHandler('readerMessage', msg); sent = true } catch (e) { /* ignore */ }
+  if (window.parent && window.parent !== window) {
+    try {
+      window.parent.postMessage({ channel: 'readerMessage', args: [msg] }, '*')
+      console.log('READER_MSG ' + JSON.stringify(msg))
+      return
+    } catch (e) { /* 跨域等异常时退回 callHandler */ }
   }
-  if (!sent && window.parent && window.parent !== window) {
-    try { window.parent.postMessage({ channel: 'readerMessage', args: [msg] }, '*') } catch (e) { /* ignore */ }
+  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+    try { window.flutter_inappwebview.callHandler('readerMessage', msg) } catch (e) { /* ignore */ }
   }
   console.log('READER_MSG ' + JSON.stringify(msg))
 }
+
+// 桌面 Web（鼠标/触控板）没有触屏的横向滑动翻页：左右留白点击 = 上/下一页。
+// 触屏端保持原交互（点正文呼出工具栏、滑动翻页），不受影响。
+function isFinePointer(ev) {
+  return ev.pointerType !== 'touch' && !('ontouchstart' in window)
+}
+
+function handleTapZone(ev, width) {
+  if (!isFinePointer(ev)) return false
+  const vw = width || window.innerWidth
+  if (ev.clientX < vw * 0.25) { window.reader?.prev?.(); return true }
+  if (ev.clientX > vw * 0.75) { window.reader?.next?.(); return true }
+  return false
+}
+
+// 点击落在正文页码之外（分栏留白）时，事件目标是 foliate-view 本身，
+// 章内文档上的监听收不到，所以宿主元素上再兜一层。
+view.addEventListener('click', ev => {
+  const a = ev.target.closest?.('a[href]')
+  if (a) return
+  if (handleTapZone(ev, window.innerWidth)) return
+  post('onTapCenter', {})
+})
 
 // ---- 渲染器事件 ---------------------------------------------------------
 let lastRange = null
@@ -134,12 +163,26 @@ view.addEventListener('load', e => {
   doc.addEventListener('click', ev => {
     const a = ev.target.closest?.('a[href]')
     if (a) return
+    if (handleTapZone(ev, doc.documentElement.clientWidth || window.innerWidth)) return
     post('onTapCenter', {})
   }, false)
   // 划词：长按/拖拽产生的选区在选区结束时回传 Dart（供划线与查词共用）。
   doc.addEventListener('selectionchange', () => scheduleSelectionCapture(doc))
   doc.addEventListener('mouseup', () => scheduleSelectionCapture(doc))
   doc.addEventListener('touchend', () => scheduleSelectionCapture(doc))
+})
+
+// 桌面 Web：方向键/PageUp/PageDown 翻页（触屏端没有物理键盘，不影响原生）。
+window.addEventListener('keydown', ev => {
+  const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : ''
+  if (tag === 'input' || tag === 'textarea' || ev.isComposing) return
+  if (ev.key === 'ArrowRight' || ev.key === 'PageDown') {
+    ev.preventDefault()
+    window.reader?.next?.()
+  } else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') {
+    ev.preventDefault()
+    window.reader?.prev?.()
+  }
 })
 
 // ---- 状态 ---------------------------------------------------------------
