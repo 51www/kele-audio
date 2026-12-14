@@ -71,8 +71,8 @@ class PlayerService extends ChangeNotifier
         _media = media ?? NoopMediaBridge(),
         _engineFactory = engineFactory ?? createPlayerEngine {
     _rate = prefs.rate;
-    // 播放模式设置项已下线：固定顺序播放（队列播完即停）。
-    _mode = PlayMode.sequential;
+    // 播放模式改回播放页手动切换：随会话持久化，缺省仍为顺序播放。
+    _mode = prefs.mode;
     // 音质设置项已下线：先取匿名可用最高档，账号态确认后由
     // [setEntitlement] 自动升到 192K / Hi-Res。
     _quality = AudioQuality.highestUnlocked(bound: false, isVip: false);
@@ -734,8 +734,8 @@ class PlayerService extends ChangeNotifier
   /// 本地备份还原后重读持久化参数（只更新默认值，不打断当前播放）。
   void reloadPrefs() {
     _rate = prefs.rate;
-    // 模式与音质已改为策略值：模式固定顺序播放，音质跟随当前账号权限。
-    _mode = PlayMode.sequential;
+    // 模式由播放页手动切换（P-08 持久化）；音质仍是跟随账号权限的策略值。
+    _mode = prefs.mode;
     _quality = AudioQuality.highestUnlocked(bound: _bound, isVip: _isVip);
     _stopAtChapterEnd = prefs.stopAtChapterEnd;
     notifyListeners();

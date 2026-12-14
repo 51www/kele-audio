@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -32,14 +33,18 @@ import '../../core/services/recent_records.dart';
 import '../../core/services/shelf_controller.dart';
 import '../discover/album_card.dart';
 import '../reader/web_import_sheet.dart';
+import 'shelf_folders.dart';
 import 'shelf_tab.dart';
 
 /// Tab 2 书架（PRD §5.3，M4 接入；分栏已合并为单一网格）。
 ///
 /// 结构：
-/// - 三列等宽网格：本地书与收藏专辑一起按同一套排序展示；
+/// - 三列等宽网格：本地书与收藏专辑一起展示，固定按「最近」排序
+///   （排序菜单已下线，避免手动排序把最新在听的内容挤下去）；
 /// - 来源靠封面内角标区分（本地书显示格式，收藏专辑显示来源图标）；
-/// - 排序：最近 / 收藏时间 / 标题（两类条目共用）；
+/// - 类型：右上角一颗图标循环切换 全部 / 播客 / 听书 / 看书；
+/// - 文件夹：把一张封面拖到另一张上即可合并成文件夹（拖到文件夹上则是放入），
+///   长按文件夹重命名、点开可看全部并解散；
 /// - 长按多选删除（含全选），本地书删除时同时清理本地文件；
 /// - 空态引导。
 ///
@@ -58,14 +63,28 @@ const Set<String> _mobiExtensions = {'mobi', 'azw'};
 /// 本地文档导入支持的类型；授权回落时沿用同一组过滤条件。
 const List<String> _documentExtensions = ['txt', 'epub', 'pdf', 'mobi', 'azw'];
 
-enum _SortMode { recent, collected, title }
+/// 书架类型筛选：一颗图标循环切换（全部 → 播客 → 听书 → 看书）。
+///
+/// 排序不再给用户选：固定「最近」（最近收听/阅读优先），排序图标已下线。
+enum _ShelfFilter { all, podcast, audiobook, books }
 
-extension _SortModeX on _SortMode {
+extension _ShelfFilterX on _ShelfFilter {
   String get label => switch (this) {
-    _SortMode.recent => '最近',
-    _SortMode.collected => '收藏时间',
-    _SortMode.title => '标题',
+    _ShelfFilter.all => '全部',
+    _ShelfFilter.podcast => '播客',
+    _ShelfFilter.audiobook => '听书',
+    _ShelfFilter.books => '看书',
   };
+
+  IconData get icon => switch (this) {
+    _ShelfFilter.all => Icons.grid_view_rounded,
+    _ShelfFilter.podcast => Icons.podcasts_rounded,
+    _ShelfFilter.audiobook => Icons.headphones_rounded,
+    _ShelfFilter.books => Icons.menu_book_rounded,
+  };
+
+  _ShelfFilter get next =>
+      _ShelfFilter.values[(index + 1) % _ShelfFilter.values.length];
 }
 
 /// 合并列表的统一条目：本地书 + 收藏专辑，排序/多选共用同一套逻辑。
@@ -105,8 +124,18 @@ class _AlbumEntry extends _ShelfEntry {
   String get title => view.title;
 }
 
+/// 条目的持久化键（文件夹用它引用条目，避免各建一张关系表）
+String _entryKey(_ShelfEntry entry) => switch (entry) {
+  _BookEntry(:final book) => ShelfFolder.bookKey(book.id),
+  _AlbumEntry(:final view) => ShelfFolder.albumKey(view.item.albumId),
+};
+
 class _ShelfPageState extends State<ShelfPage> {
-  _SortMode _sort = _SortMode.recent;
+  /// 类型筛选（排序固定「最近」，不再提供排序菜单）
+  _ShelfFilter _filter = _ShelfFilter.all;
+
+  /// 文件夹数据（KV 持久化，仅书架页使用，故不进全局 DI）
+  late final ShelfFolderStore _folderStore;
 
   final ScrollController _scroll = ScrollController();
 
@@ -125,6 +154,7 @@ class _ShelfPageState extends State<ShelfPage> {
   @override
   void initState() {
     super.initState();
+    _folderStore = ShelfFolderStore(context.read<AppServices>().kv);
     // 旧版本备份/空壳收藏：进书架后静默补抓专辑元数据（最多 5 张，失败不打扰，
     // 点击卡片时再给出「重试」入口）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _backfillAlbumMeta());
@@ -251,31 +281,184 @@ class _ShelfPageState extends State<ShelfPage> {
     child: const Text('取消'),
   );
 
-  Widget _sortAction() => PopupMenuButton<_SortMode>(
-    tooltip: '排序',
-    icon: const Icon(Icons.sort_rounded),
-    onSelected: (m) => setState(() => _sort = m),
-    itemBuilder: (_) => [
-      for (final m in _SortMode.values)
-        PopupMenuItem(
-          value: m,
-          child: Row(
-            children: [
-              if (_sort == m)
-                Icon(
-                  Icons.check_rounded,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.primary,
-                )
-              else
-                const SizedBox(width: 18),
-              const SizedBox(width: 8),
-              Text(m.label),
-            ],
+  // 类型筛选入口：一颗图标循环切换，非「全部」时着主色（状态可回溯）。
+  Widget _filterAction() {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: '显示：${_filter.label}（点击切换类型）',
+      onPressed: () {
+        final next = _filter.next;
+        setState(() => _filter = next);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('显示：${next.label}'),
+              duration: const Duration(milliseconds: 1000),
+            ),
+          );
+      },
+      icon: Icon(
+        _filter.icon,
+        color: _filter == _ShelfFilter.all ? null : scheme.primary,
+      ),
+    );
+  }
+
+  // ───────────────────────────────────────────────────────── 文件夹
+  /// 拖到另一张卡片上：目标已在文件夹里 → 并入该文件夹；
+  /// 否则新建一个装下这两项的文件夹（长按文件夹可重命名）。
+  Future<void> _dropOnItem(String sourceKey, String targetKey) async {
+    if (sourceKey == targetKey) return;
+    final targetFolder = _folderStore.folderOf(targetKey);
+    if (targetFolder != null) {
+      await _dropOnFolder(targetFolder, sourceKey);
+      return;
+    }
+    final folder = await _folderStore.create(
+      name: '文件夹 ${_folderStore.folders.length + 1}',
+      items: [targetKey, sourceKey],
+    );
+    if (!mounted) return;
+    setState(() {});
+    _toast('已创建文件夹「${folder.name}」，长按可重命名');
+  }
+
+  Future<void> _dropOnFolder(ShelfFolder folder, String itemKey) async {
+    await _folderStore.addItems(folder.id, [itemKey]);
+    if (!mounted) return;
+    setState(() {});
+    _toast('已放入「${folder.name}」');
+  }
+
+  Future<void> _renameFolder(ShelfFolder folder) async {
+    final name = await _askFolderName(context, folder.name);
+    if (name == null || !mounted) return;
+    await _folderStore.rename(folder.id, name);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _dissolveFolder(ShelfFolder folder) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('解散文件夹'),
+        content: Text('「${folder.name}」里的条目会回到书架，不会删除任何内容。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
           ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('解散'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _folderStore.dissolve(folder.id);
+    if (!mounted) return;
+    setState(() {});
+    _toast('已解散「${folder.name}」');
+  }
+
+  /// 文件夹新建时的命名弹窗（预填当前名字，直接回车即确认）
+  static Future<String?> _askFolderName(
+    BuildContext context,
+    String initial,
+  ) {
+    final controller = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('文件夹名称'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 20,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (v) {
+            final name = v.trim();
+            Navigator.of(dialogContext).pop(name.isEmpty ? null : name);
+          },
+          decoration: const InputDecoration(hintText: '比如：通勤播客'),
         ),
-    ],
-  );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = controller.text.trim();
+              Navigator.of(dialogContext).pop(name.isEmpty ? null : name);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 按键解析条目（文件夹面板用）：找不到（条目已被删）返回 null。
+  ({String title, String subtitle, Widget cover, VoidCallback onOpen})?
+  _describeKey(String key) {
+    if (key.startsWith('book:')) {
+      final id = key.substring('book:'.length);
+      final book = context.read<ReaderBookStore>().byId(id);
+      if (book == null) return null;
+      return (
+        title: book.title,
+        subtitle: '本地书 · ${book.source.label}',
+        cover: _BookCover(book: book),
+        onOpen: () => _openLocalBook(book),
+      );
+    }
+    if (key.startsWith('album:')) {
+      final albumId = key.substring('album:'.length);
+      ShelfView? view;
+      for (final v in context.read<ShelfController>().buildViews()) {
+        if (v.item.albumId == albumId) {
+          view = v;
+          break;
+        }
+      }
+      final album = view?.album ?? context.read<Daos>().albums.get(albumId);
+      if (album == null) return null;
+      final isPodcast = album.source == ContentSource.apple;
+      return (
+        title: view?.title ?? album.title,
+        subtitle: isPodcast ? '播客' : '听书 · ${album.upName}',
+        cover: CoverImage(url: view?.coverUrl ?? album.coverUrl, title: album.title),
+        onOpen: () => _resume(albumId),
+      );
+    }
+    return null;
+  }
+
+  void _openFolder(ShelfFolder folder) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _FolderSheet(
+        store: _folderStore,
+        folderId: folder.id,
+        describe: _describeKey,
+        onOpen: (key) {
+          final info = _describeKey(key);
+          info?.onOpen();
+        },
+        onRename: (f) => _renameFolder(f),
+        onDissolve: (f) => _dissolveFolder(f),
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
 
   void _toggleBook(String id) => setState(() {
     if (!_selectedBooks.remove(id)) _selectedBooks.add(id);
@@ -715,8 +898,9 @@ class _ShelfPageState extends State<ShelfPage> {
     }
   }
 
-  // ───────────────────────────────────────────────────────── 排序
-  /// 合并列表排序：本地书与收藏专辑共用三种口径，避免两套逻辑分叉。
+  // ───────────────────────────────────────────────────────── 排序 / 筛选
+  /// 合并列表排序：固定「最近」——最近收听 / 阅读过的排前面，
+  /// 避免书架越攒越乱（排序菜单已下线，不再提供手动切换）。
   List<_ShelfEntry> _sortedEntries(
     List<ShelfView> views,
     List<ReaderBook> books,
@@ -724,16 +908,163 @@ class _ShelfPageState extends State<ShelfPage> {
     final entries = <_ShelfEntry>[
       for (final view in views) _AlbumEntry(view),
       for (final book in books) _BookEntry(book),
-    ];
-    switch (_sort) {
-      case _SortMode.recent:
-        entries.sort((a, b) => b.recentAt.compareTo(a.recentAt));
-      case _SortMode.collected:
-        entries.sort((a, b) => b.collectedAt.compareTo(a.collectedAt));
-      case _SortMode.title:
-        entries.sort((a, b) => a.title.compareTo(b.title));
-    }
+    ]..sort((a, b) => b.recentAt.compareTo(a.recentAt));
     return entries;
+  }
+
+  /// 类型筛选口径：播客 = 苹果源；听书 = B 站等其余专辑；看书 = 本地书。
+  bool _matchesFilter(_ShelfEntry entry) => switch (_filter) {
+    _ShelfFilter.all => true,
+    _ShelfFilter.books => entry is _BookEntry,
+    _ShelfFilter.podcast =>
+      entry is _AlbumEntry && entry.view.album?.source == ContentSource.apple,
+    _ShelfFilter.audiobook =>
+      entry is _AlbumEntry && entry.view.album?.source != ContentSource.apple,
+  };
+
+  /// 单张卡片（本地书 / 收藏专辑），文件夹面板与网格共用同一套外观。
+  Widget _cardFor(
+    _ShelfEntry entry,
+    ColorScheme scheme,
+    ReaderBookStore bookStore,
+  ) {
+    switch (entry) {
+      case _BookEntry(:final book):
+        final missing = bookStore.isMissing(book.id);
+        return _ShelfCard(
+          cover: _BookCover(book: book),
+          badge: _CoverBadge.text(book.source.label),
+          title: book.title,
+          progress: missing ? '文件缺失，请重新导入' : book.progressBrief,
+          progressColor: missing ? scheme.error : scheme.primary,
+          selecting: _selecting,
+          selected: _selectedBooks.contains(book.id),
+          onTap: () {
+            if (_selecting) {
+              _toggleBook(book.id);
+            } else {
+              _openLocalBook(book);
+            }
+          },
+          onLongPress: () => _startSelectingBook(book.id),
+        );
+      case _AlbumEntry(:final view):
+        // 播客：左上角话筒角标，有新集时叠数字（进详情页后清零）
+        final isPodcast = view.album?.source == ContentSource.apple;
+        final newCount = isPodcast
+            ? PodcastSource.newEpisodeCount(
+                context.read<Daos>().chapters.byAlbum(view.item.albumId),
+                context.read<PodcastSource>().lastCheckedAt(view.item.albumId),
+              )
+            : 0;
+        return _ShelfCard(
+          cover: CoverImage(url: view.coverUrl, title: view.title),
+          badge: isPodcast
+              ? _PodcastBadge(newCount: newCount)
+              : const _CoverBadge.icon(
+                  Icons.headphones_rounded,
+                  semanticLabel: '收藏专辑',
+                ),
+          badgeOnTop: isPodcast,
+          title: view.title,
+          progress: view.totalChapters > 0
+              ? '已听 ${view.finishedCount}/${view.totalChapters} · ${view.upName}'
+              : '尚未收听 · ${view.upName}',
+          progressColor: scheme.primary,
+          selecting: _selecting,
+          selected: _selectedAlbums.contains(view.item.albumId),
+          onTap: () {
+            if (_selecting) {
+              _toggleAlbum(view.item.albumId);
+            } else {
+              _resume(view.item.albumId);
+            }
+          },
+          onLongPress: () => _startSelectingAlbum(view.item.albumId),
+        );
+    }
+  }
+
+  /// 文件夹卡片：封面上拼前两件的封面，点开看全部，长按重命名。
+  Widget _folderCard(ShelfFolder folder, ColorScheme scheme) {
+    final previews = <Widget>[];
+    for (final key in folder.items) {
+      if (previews.length >= 2) break;
+      final info = _describeKey(key);
+      if (info != null) previews.add(info.cover);
+    }
+    final total = folder.items.length;
+    return _CardDropTarget(
+      onAccept: (itemKey) => _dropOnFolder(folder, itemKey),
+      child: _ShelfCard(
+        cover: _FolderCover(previews: previews),
+        badge: _CoverBadge.icon(
+          Icons.folder_rounded,
+          semanticLabel: '文件夹',
+        ),
+        title: folder.name,
+        progress: total == 0 ? '空文件夹' : '$total 项',
+        progressColor: scheme.primary,
+        selecting: false,
+        selected: false,
+        onTap: () => _openFolder(folder),
+        onLongPress: () => _renameFolder(folder),
+      ),
+    );
+  }
+
+  /// 把卡片包成「可拖 + 可放」：拖到自己身上不算，落在别的卡片上就建/并入文件夹。
+  Widget _draggableCard(String itemKey, String title, Widget card) {
+    if (_selecting) return card;
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final feedback = Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 120,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          boxShadow: [
+            BoxShadow(
+              color: scheme.shadow.withValues(alpha: 0.18),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Text(
+          title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: tokens.captionStyle,
+        ),
+      ),
+    );
+    // 桌面 / Web 用鼠标直接拖；手机上长按拖动，避免和列表滚动抢手势
+    final touch =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    final draggable = touch
+        ? LongPressDraggable<String>(
+            data: itemKey,
+            feedback: feedback,
+            childWhenDragging: Opacity(opacity: 0.35, child: card),
+            child: card,
+          )
+        : Draggable<String>(
+            data: itemKey,
+            feedback: feedback,
+            childWhenDragging: Opacity(opacity: 0.35, child: card),
+            child: card,
+          );
+    return _CardDropTarget(
+      enabled: true,
+      onAccept: (sourceKey) => _dropOnItem(sourceKey, itemKey),
+      child: draggable,
+    );
   }
 
   @override
@@ -752,10 +1083,31 @@ class _ShelfPageState extends State<ShelfPage> {
         if (shelfOriginOf(book.source) != null) book,
     ];
     final entries = _sortedEntries(views, localBooks);
-    final albumIds = [for (final view in views) view.item.albumId];
-    final bookIds = [for (final book in localBooks) book.id];
+    // 收进文件夹的条目不在网格里重复出现（文件夹卡片代替它们）
+    final loose = <_ShelfEntry>[
+      for (final entry in entries)
+        if (_folderStore.folderOf(_entryKey(entry)) == null) entry,
+    ];
+    final visible = <_ShelfEntry>[
+      for (final entry in loose)
+        if (_matchesFilter(entry)) entry,
+    ];
+    // 文件夹只在「全部」下展示：一个文件夹可能混装听书 / 播客 / 本地书，
+    // 硬塞进单一类型筛选会让人以为内容丢了。
+    final folders = _filter == _ShelfFilter.all
+        ? _folderStore.folders
+        : const <ShelfFolder>[];
+    final albumIds = [
+      for (final e in visible)
+        if (e is _AlbumEntry) e.view.item.albumId,
+    ];
+    final bookIds = [
+      for (final e in visible)
+        if (e is _BookEntry) e.book.id,
+    ];
+    final tileCount = folders.length + visible.length;
     final selectedCount = _selectedAlbums.length + _selectedBooks.length;
-    final allSelected = entries.isNotEmpty && selectedCount == entries.length;
+    final allSelected = visible.isNotEmpty && selectedCount == visible.length;
 
     // 续读条：复用现有阅读 / 播放进度，取最近 1 条未读完的书或专辑。
     final continueRecord = RecentRecordsService(
@@ -797,7 +1149,7 @@ class _ShelfPageState extends State<ShelfPage> {
                       }),
                       icon: const Icon(Icons.checklist_rounded),
                     ),
-                    _sortAction(),
+                    _filterAction(),
                   ],
           ),
 
@@ -852,86 +1204,35 @@ class _ShelfPageState extends State<ShelfPage> {
               ),
             ),
 
-          // ── 合并网格：本地书 + 收藏专辑 ───────────────────────────
-          if (entries.isEmpty)
+          // ── 合并网格：文件夹 + 本地书 + 收藏专辑（固定最近排序） ────
+          if (tileCount == 0)
             Padding(
               padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
               child: EmptyState(
-                icon: Icons.library_books_outlined,
-                title: shelfEmptySpec.title,
-                message: shelfEmptySpec.message,
-                actionLabel: shelfEmptySpec.actionLabel,
+                icon: _filter.icon,
+                title: _filter == _ShelfFilter.all
+                    ? shelfEmptySpec.title
+                    : '「${_filter.label}」里还没有内容',
+                message: _filter == _ShelfFilter.all
+                    ? shelfEmptySpec.message
+                    : '换一个类型看看，或把内容收进书架（右上角图标可切回「全部」）。',
+                actionLabel: _filter == _ShelfFilter.all
+                    ? shelfEmptySpec.actionLabel
+                    : null,
                 onAction: _showImportMenu,
               ),
             )
           else
             _ShelfGrid(
-              itemCount: entries.length,
+              itemCount: tileCount,
               itemBuilder: (context, index) {
-                final entry = entries[index];
-                switch (entry) {
-                  case _BookEntry(:final book):
-                    final missing = bookStore.isMissing(book.id);
-                    return _ShelfCard(
-                      cover: _BookCover(book: book),
-                      badge: _CoverBadge.text(book.source.label),
-                      title: book.title,
-                      progress: missing ? '文件缺失，请重新导入' : book.progressBrief,
-                      progressColor: missing ? scheme.error : scheme.primary,
-                      selecting: _selecting,
-                      selected: _selectedBooks.contains(book.id),
-                      onTap: () {
-                        if (_selecting) {
-                          _toggleBook(book.id);
-                        } else {
-                          _openLocalBook(book);
-                        }
-                      },
-                      onLongPress: () => _startSelectingBook(book.id),
-                    );
-                  case _AlbumEntry(:final view):
-                    // 播客：左上角话筒角标，有新集时叠数字（进详情页后清零）
-                    final isPodcast =
-                        view.album?.source == ContentSource.apple;
-                    final newCount = isPodcast
-                        ? PodcastSource.newEpisodeCount(
-                            context
-                                .read<Daos>()
-                                .chapters
-                                .byAlbum(view.item.albumId),
-                            context
-                                .read<PodcastSource>()
-                                .lastCheckedAt(view.item.albumId),
-                          )
-                        : 0;
-                    return _ShelfCard(
-                      cover: CoverImage(url: view.coverUrl, title: view.title),
-                      badge: isPodcast
-                          ? _PodcastBadge(newCount: newCount)
-                          : const _CoverBadge.icon(
-                              Icons.headphones_rounded,
-                              semanticLabel: '收藏专辑',
-                            ),
-                      badgeOnTop: isPodcast,
-                      title: view.title,
-                      progress: view.totalChapters > 0
-                          ? '已听 ${view.finishedCount}/${view.totalChapters}'
-                                ' · ${view.upName}'
-                          : '尚未收听 · ${view.upName}',
-                      progressColor: scheme.primary,
-                      selecting: _selecting,
-                      selected: _selectedAlbums.contains(view.item.albumId),
-                      onTap: () {
-                        if (_selecting) {
-                          _toggleAlbum(view.item.albumId);
-                        } else {
-                          _resume(view.item.albumId);
-                        }
-                      },
-                      onLongPress: () =>
-                          _startSelectingAlbum(view.item.albumId),
-                    );
+                if (index < folders.length) {
+                  return _folderCard(folders[index], scheme);
                 }
+                final entry = visible[index - folders.length];
+                final card = _cardFor(entry, scheme, bookStore);
+                // 多选态不接管拖动（此时长按是"开始多选"，拖动没有意义）
+                return _draggableCard(_entryKey(entry), entry.title, card);
               },
             ),
 
@@ -1383,6 +1684,217 @@ class _BookCover extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 可投放的卡片外框：有东西悬在上面时描一圈主色，松手即触发 [onAccept]。
+class _CardDropTarget extends StatelessWidget {
+  const _CardDropTarget({
+    required this.onAccept,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final ValueChanged<String> onAccept;
+  final Widget child;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    if (!enabled) return child;
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) => onAccept(details.data),
+      builder: (context, candidate, _) => AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          border: candidate.isEmpty
+              ? null
+              : Border.all(color: scheme.primary, width: 2),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 文件夹封面：没内容显示文件夹图标，1 件铺满，2 件左右拼。
+class _FolderCover extends StatelessWidget {
+  const _FolderCover({required this.previews});
+
+  final List<Widget> previews;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final base = scheme.onSurface.withValues(alpha: 0.06);
+    if (previews.isEmpty) {
+      return ColoredBox(
+        color: base,
+        child: Center(
+          child: Icon(
+            Icons.folder_rounded,
+            size: 30,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    if (previews.length == 1) {
+      return ColoredBox(color: base, child: previews.first);
+    }
+    return ColoredBox(
+      color: base,
+      child: Row(
+        children: [
+          Expanded(child: previews[0]),
+          Expanded(child: previews[1]),
+        ],
+      ),
+    );
+  }
+}
+
+/// 文件夹内容面板：条目列表 + 重命名 / 解散，条目可单独移出。
+class _FolderSheet extends StatefulWidget {
+  const _FolderSheet({
+    required this.store,
+    required this.folderId,
+    required this.describe,
+    required this.onOpen,
+    required this.onRename,
+    required this.onDissolve,
+    required this.onChanged,
+  });
+
+  final ShelfFolderStore store;
+  final String folderId;
+  final ({String title, String subtitle, Widget cover, VoidCallback onOpen})?
+  Function(String key) describe;
+  final void Function(String key) onOpen;
+  final Future<void> Function(ShelfFolder folder) onRename;
+  final Future<void> Function(ShelfFolder folder) onDissolve;
+  final VoidCallback onChanged;
+
+  @override
+  State<_FolderSheet> createState() => _FolderSheetState();
+}
+
+class _FolderSheetState extends State<_FolderSheet> {
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final folder = widget.store.byId(widget.folderId);
+    if (folder == null) return const SizedBox.shrink();
+    final entries = <({String key, String title, String subtitle, Widget cover})>[];
+    for (final key in folder.items) {
+      final info = widget.describe(key);
+      if (info == null) continue;
+      entries.add((
+        key: key,
+        title: info.title,
+        subtitle: info.subtitle,
+        cover: info.cover,
+      ));
+    }
+
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.62,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(folder.name, style: tokens.sectionStyle),
+                  ),
+                  Text(
+                    '${entries.length} 项',
+                    style: tokens.captionStyle,
+                  ),
+                  IconButton(
+                    tooltip: '重命名',
+                    onPressed: () async {
+                      await widget.onRename(folder);
+                      if (mounted) setState(() {});
+                    },
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: '解散文件夹',
+                    onPressed: () async {
+                      await widget.onDissolve(folder);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.folder_delete_outlined, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: entries.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.folder_open_rounded,
+                      title: '空文件夹',
+                      message: '把书架上的封面拖到文件夹上就能收进来。',
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      itemCount: entries.length,
+                      itemBuilder: (context, i) {
+                        final e = entries[i];
+                        return ListTile(
+                          leading: SizedBox(
+                            width: 40,
+                            height: 54,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: e.cover,
+                            ),
+                          ),
+                          title: Text(
+                            e.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.bodyStyle,
+                          ),
+                          subtitle: Text(
+                            e.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.captionStyle,
+                          ),
+                          trailing: IconButton(
+                            tooltip: '移出文件夹',
+                            onPressed: () async {
+                              await widget.store.removeItem(folder.id, e.key);
+                              if (!mounted) return;
+                              setState(() {});
+                              widget.onChanged();
+                            },
+                            icon: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 20,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            widget.onOpen(e.key);
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

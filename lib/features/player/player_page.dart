@@ -12,6 +12,7 @@ import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/glass_panel.dart';
 import '../../core/api/subtitle_source.dart';
 import '../../core/domain/album.dart';
+import '../../core/domain/playback.dart';
 import '../../core/services/offline/offline_cache_service.dart';
 import '../../core/services/player/player_service.dart';
 import '../../core/services/shelf_controller.dart';
@@ -23,9 +24,9 @@ import 'transcript_body.dart';
 /// 短屏自动压缩封面）；页面下部拇指区自上而下为——功能图标带
 /// （收藏/定时/文稿/缓存/更多，无背景图标-only，语义进 tooltip，
 /// 非默认状态用主色 + 状态点提示）→ 进度条 → 传输控件
-/// （倍速文字居左、章节目录居右，参考同类产品播放页）。
+/// （面板内左右对称：左侧播放模式、右侧章节目录，中间三颗传输键）。
 /// 状态一律来自 [PlayerService]（唯一事实源）。
-/// 播放模式不再提供页内切换，由设置页「默认播放模式」决定。
+/// 播放模式在播放页手动轮换（顺序 / 列表循环 / 单曲循环），随会话持久化。
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key});
 
@@ -309,65 +310,7 @@ class _PlayerPageState extends State<PlayerPage> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        minChildSize: 0.3,
-        maxChildSize: 0.9,
-        builder: (context, controller) {
-          final tokens = AppTokens.of(context);
-          final scheme = Theme.of(context).colorScheme;
-          final chapters = player.chapters;
-          return ListView.builder(
-            controller: controller,
-            padding: const EdgeInsets.only(bottom: 16),
-            itemCount: chapters.length + 1,
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    '章节目录（${chapters.length}）',
-                    style: tokens.sectionStyle,
-                  ),
-                );
-              }
-              final c = chapters[i - 1];
-              final current = i - 1 == player.index;
-              return ListTile(
-                dense: true,
-                selected: current,
-                selectedTileColor: scheme.primary.withValues(alpha: 0.08),
-                leading: Text(
-                  current && player.playing
-                      ? '▶'
-                      : i.toString().padLeft(2, '0'),
-                  style: tokens.numStyle.copyWith(
-                    color: current ? scheme.primary : null,
-                  ),
-                ),
-                title: Text(
-                  c.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.bodyStyle.copyWith(
-                    color: current ? scheme.primary : null,
-                    fontWeight: current ? FontWeight.w700 : null,
-                  ),
-                ),
-                trailing: Text(
-                  _fmtDur(c.durationSec),
-                  style: tokens.captionStyle,
-                ),
-                onTap: () {
-                  player.playChapterAt(i - 1);
-                  Navigator.of(context).pop();
-                },
-              );
-            },
-          );
-        },
-      ),
+      builder: (context) => _ChapterSheet(player: player),
     );
   }
 
@@ -1063,7 +1006,7 @@ class _PlayerTopBar extends StatelessWidget {
   }
 }
 
-/// 上区：大封面 + 专辑/章节标题（章节行右侧是「目录」入口）。
+/// 上区：大封面 + 专辑/章节标题（「目录」入口已移到下方传输面板右侧）。
 ///
 /// 封面按可用高度弹性收缩（短屏不挤压下方控件），宽度上限由页面边距决定。
 class _TrackPane extends StatelessWidget {
@@ -1077,7 +1020,6 @@ class _TrackPane extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
     final chapter = player.currentChapter;
-    final total = player.chapters.length;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1095,46 +1037,25 @@ class _TrackPane extends StatelessWidget {
                 children: [
                   _Cover(coverUrl: album?.coverUrl ?? '', size: coverSize),
                   SizedBox(height: tokens.spaceLg),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              album?.title ?? '未选择内容',
-                              style: tokens.titleStyle.copyWith(fontSize: 19),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              chapter?.title ?? '准备播放',
-                              style: tokens.captionStyle.copyWith(
-                                fontSize: 12.5,
-                                height: 1.4,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
+                      Text(
+                        album?.title ?? '未选择内容',
+                        style: tokens.titleStyle.copyWith(fontSize: 19),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      if (total > 1)
-                        IconButton(
-                          onPressed: () => _PlayerPageState._showChapterSheet(
-                            context,
-                            player,
-                          ),
-                          tooltip: '章节目录（$total）',
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            Icons.queue_music_rounded,
-                            size: 22,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                      const SizedBox(height: 6),
+                      Text(
+                        chapter?.title ?? '准备播放',
+                        style: tokens.captionStyle.copyWith(
+                          fontSize: 12.5,
+                          height: 1.4,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                   if (player.error != null) ...[
@@ -1153,6 +1074,106 @@ class _TrackPane extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 章节目录面板：排序口径与专辑页一致（按章节自然序），并支持正序 / 倒序切换。
+///
+/// 播客默认倒序（最新一集在最上面，与专辑页默认一致），听书默认正序。
+/// **只影响目录的展示顺序，不动播放队列**：点哪集播哪集，上一章 / 下一章
+/// 仍按入队时的顺序走，避免中途改序把「下一章」语义悄悄改掉。
+class _ChapterSheet extends StatefulWidget {
+  const _ChapterSheet({required this.player});
+
+  final PlayerService player;
+
+  @override
+  State<_ChapterSheet> createState() => _ChapterSheetState();
+}
+
+class _ChapterSheetState extends State<_ChapterSheet> {
+  /// 单集列表的默认朝向：播客按发布时间倒序听，听书按章节正序听
+  late bool _descending =
+      widget.player.album?.source == ContentSource.apple;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final session = widget.player.chapters;
+    // 自然序（章节号从小到大）；会话可能本来就是倒序入队的，这里统一口径
+    final natural = [...session]..sort((a, b) => a.index.compareTo(b.index));
+    final list = _descending ? natural.reversed.toList() : natural;
+    final currentId = widget.player.currentChapter?.id;
+    final playing = widget.player.playing;
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      minChildSize: 0.3,
+      maxChildSize: 0.9,
+      builder: (context, controller) => ListView.builder(
+        controller: controller,
+        padding: const EdgeInsets.only(bottom: 16),
+        itemCount: list.length + 1,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '章节目录（${list.length}）',
+                      style: tokens.sectionStyle,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => setState(() => _descending = !_descending),
+                    icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                    label: Text(_descending ? '倒序' : '正序'),
+                  ),
+                ],
+              ),
+            );
+          }
+          final c = list[i - 1];
+          final current = c.id == currentId;
+          return ListTile(
+            dense: true,
+            selected: current,
+            selectedTileColor: scheme.primary.withValues(alpha: 0.08),
+            leading: Text(
+              current && playing
+                  ? '▶'
+                  : (c.index + 1).toString().padLeft(2, '0'),
+              style: tokens.numStyle.copyWith(
+                color: current ? scheme.primary : null,
+              ),
+            ),
+            title: Text(
+              c.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.bodyStyle.copyWith(
+                color: current ? scheme.primary : null,
+                fontWeight: current ? FontWeight.w700 : null,
+              ),
+            ),
+            trailing: Text(
+              _PlayerPageState._fmtDur(c.durationSec),
+              style: tokens.captionStyle,
+            ),
+            onTap: () {
+              // 按 id 回查会话下标：目录可能被反转，不能拿显示序号当队列下标
+              final at = session.indexWhere((e) => e.id == c.id);
+              if (at >= 0) widget.player.playChapterAt(at);
+              Navigator.of(context).pop();
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -1470,7 +1491,10 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 传输控件：上一章 / 播放 / 下一章，居中一条，不做两侧夹带。
+/// 传输控件：播放模式（左）/ 上一章 / 播放 / 下一章 / 目录（右）。
+///
+/// 两侧用等分的 Expanded 承载，模式与目录两颗图标在面板里左右对称，
+/// 中间三颗传输键始终落在面板正中。
 class _TransportBar extends StatelessWidget {
   const _TransportBar({required this.player});
 
@@ -1479,9 +1503,15 @@ class _TransportBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final total = player.chapters.length;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
       children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _ModeButton(player: player),
+          ),
+        ),
         IconButton(
           onPressed: player.hasPrev ? player.previous : null,
           tooltip: '上一章',
@@ -1489,9 +1519,9 @@ class _TransportBar extends StatelessWidget {
           color: scheme.onSurfaceVariant,
           icon: const Icon(Icons.skip_previous_rounded),
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _PlayButton(player: player),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         IconButton(
           onPressed: player.hasNext ? player.next : null,
           tooltip: '下一章',
@@ -1499,7 +1529,100 @@ class _TransportBar extends StatelessWidget {
           color: scheme.onSurfaceVariant,
           icon: const Icon(Icons.skip_next_rounded),
         ),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: total > 1
+                ? IconButton(
+                    onPressed: () => _PlayerPageState._showChapterSheet(
+                      context,
+                      player,
+                    ),
+                    tooltip: '章节目录（$total）',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.queue_music_rounded,
+                      size: 22,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+/// 播放模式：点一下在「顺序播放 → 列表循环 → 单曲循环」间轮换。
+///
+/// 非顺序播放时图标着主色，并叠一个小状态点，避免用户忘记当前模式。
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({required this.player});
+
+  final PlayerService player;
+
+  static const List<PlayMode> _order = [
+    PlayMode.sequential,
+    PlayMode.loopAll,
+    PlayMode.loopOne,
+  ];
+
+  static IconData _iconOf(PlayMode mode) => switch (mode) {
+        PlayMode.sequential => Icons.playlist_play_rounded,
+        PlayMode.loopAll => Icons.repeat_rounded,
+        PlayMode.loopOne => Icons.repeat_one_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final mode = player.mode;
+    final active = mode != PlayMode.sequential;
+
+    Future<void> cycle() async {
+      final next = _order[(_order.indexOf(mode) + 1) % _order.length];
+      await player.setMode(next);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('播放模式：${next.label}'),
+            duration: const Duration(milliseconds: 1200),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 220),
+          ),
+        );
+    }
+
+    return IconButton(
+      onPressed: cycle,
+      tooltip: '播放模式：${mode.label}',
+      visualDensity: VisualDensity.compact,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(
+            _iconOf(mode),
+            size: 22,
+            color: active ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+          if (active)
+            Positioned(
+              right: -2,
+              top: -1,
+              child: Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -208,33 +208,42 @@ class EmptyState extends StatelessWidget {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: scheme.onSurface.withValues(alpha: 0.06),
-                    // 雾面极简：占位块用 20 圆角方形，与玻璃面板同一几何语言
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Icon(icon, size: 34, color: scheme.onSurfaceVariant),
+            // 宽屏（PC / Web）下 Scaffold.body 给的是松约束，Column 会收缩到
+            // 最宽子项并贴在左侧，空态看起来偏左一大块；这里用 Align 撑满可用
+            // 宽度真正水平居中，并把文案限制在 460 内，避免长句在宽屏上被拉直。
+            child: Align(
+              alignment: Alignment.center,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: scheme.onSurface.withValues(alpha: 0.06),
+                        // 雾面极简：占位块用 20 圆角方形，与玻璃面板同一几何语言
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Icon(icon, size: 34, color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(title, style: tokens.titleStyle.copyWith(fontSize: 17)),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: tokens.bodyStyle,
+                    ),
+                    if (actionLabel != null) ...[
+                      const SizedBox(height: 20),
+                      FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(title, style: tokens.titleStyle.copyWith(fontSize: 17)),
-                const SizedBox(height: 8),
-                Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: tokens.bodyStyle,
-                ),
-                if (actionLabel != null) ...[
-                  const SizedBox(height: 20),
-                  FilledButton(onPressed: onAction, child: Text(actionLabel!)),
-                ],
-              ],
+              ),
             ),
           ),
         ),

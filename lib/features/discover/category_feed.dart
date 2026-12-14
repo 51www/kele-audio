@@ -236,7 +236,14 @@ class _CategoryFeedState extends State<CategoryFeed>
           final columns = gridColumnsFor(constraints.maxWidth);
           final colW =
               columnWidthFor(constraints.maxWidth, columns, tokens.spaceMd);
-          final childAspect = colW / albumCardExtent(tokens, colW);
+          final titleLines = albumTitleLinesFor(
+            tokens,
+            colW,
+            _items.map((a) => a.title),
+            textScaler: MediaQuery.textScalerOf(context),
+          );
+          final childAspect =
+              colW / albumCardExtent(tokens, colW, titleLines: titleLines);
           return ListView(
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(
@@ -260,8 +267,11 @@ class _CategoryFeedState extends State<CategoryFeed>
                   childAspectRatio: childAspect,
                 ),
                 itemCount: _items.length,
-                itemBuilder: (context, i) =>
-                    AlbumCard(album: _items[i], onTap: () => _open(_items[i])),
+                itemBuilder: (context, i) => AlbumCard(
+                  album: _items[i],
+                  titleLines: titleLines,
+                  onTap: () => _open(_items[i]),
+                ),
               ),
               SizedBox(height: tokens.spaceMd),
               if (_loadingMore)

@@ -128,24 +128,43 @@ class _LetterCover extends StatelessWidget {
   }
 }
 
-/// 发现页双列卡片：16:9 封面（UP 主 / 集数叠在封面底部两角）+ 两行标题。
+/// 发现页双列卡片：16:9 封面（UP 主 / 集数叠在封面底部两角）+ 标题。
 ///
 /// 元信息口径：合集卡片有章节数 → 「N 集」；没有章节数的搜索卡片依次回退
 /// 到时长、播放量。叠层文字统一限制为 5 个字符，超出省略。
+///
+/// 高度口径：标题区不再无条件预留两行 —— 整屏标题都能一行放下时用
+/// [titleLines] = 1（卡片立刻矮一截，标题下不再留一条空带），
+/// 只要有一条标题需要折行就退回两行，宁可留白也不把标题截成省略号。
 class AlbumCard extends StatelessWidget {
-  const AlbumCard({super.key, required this.album, this.onTap});
+  const AlbumCard({
+    super.key,
+    required this.album,
+    this.onTap,
+    this.titleLines = 2,
+  });
 
   final Album album;
   final VoidCallback? onTap;
 
+  /// 标题区行数（1 或 2），由 [albumTitleLinesFor] 按整屏标题量出。
+  final int titleLines;
+
   /// 叠层两侧文字的最大字符数。
   static const int overlayMaxChars = 5;
 
-  /// 卡片文案区（固定两行标题）高度，供网格行高预算共用，避免两处推算分叉。
-  static double titleAreaHeight(AppTokens tokens) =>
-      tokens.bodyStyle.fontSize! * _titleHeight * 2;
+  /// 标题行高倍数（与 [titleAreaHeight] 同源，避免两处推算分叉）。
+  static const double titleHeightFactor = 1.3;
 
-  static const double _titleHeight = 1.35;
+  /// 卡片文案区高度，供网格行高预算共用。
+  static double titleAreaHeight(AppTokens tokens, {int lines = 2}) =>
+      tokens.bodyStyle.fontSize! * titleHeightFactor * lines;
+
+  /// 卡片四边内缩（封面宽度、标题可用宽度、行高预算都要减它）。
+  static double paddingFor(AppTokens tokens) => tokens.spaceSm + 2;
+
+  /// 封面下沿到标题的间距。
+  static const double titleGap = 6;
 
   @override
   Widget build(BuildContext context) {
@@ -156,10 +175,10 @@ class AlbumCard extends StatelessWidget {
     final rightLabel = _clampOrNull(_rightLabel());
 
     // 布局节奏：卡内四周内缩 10px，封面固定 16:9（BoxFit.cover 裁切不变形），
-    // UP 主/集数叠在封面底部左右两角，标题固定在封面下两行高。
+    // UP 主/集数叠在封面底部左右两角，标题按 titleLines 收在封面下方。
     return KeleCard(
       onTap: onTap,
-      padding: EdgeInsets.all(tokens.spaceSm + 2),
+      padding: EdgeInsets.all(paddingFor(tokens)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -198,18 +217,18 @@ class AlbumCard extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(height: tokens.spaceSm),
+          const SizedBox(height: AlbumCard.titleGap),
           SizedBox(
             width: double.infinity,
-            height: titleAreaHeight(tokens),
+            height: titleAreaHeight(tokens, lines: titleLines),
             child: Text(
               album.title,
-              maxLines: 2,
+              maxLines: titleLines,
               overflow: TextOverflow.ellipsis,
               style: tokens.bodyStyle.copyWith(
                 color: scheme.onSurface,
                 fontWeight: FontWeight.w700,
-                height: _titleHeight,
+                height: titleHeightFactor,
               ),
             ),
           ),
@@ -278,15 +297,50 @@ class _CoverChip extends StatelessWidget {
   }
 }
 
-/// 双列网格行高预算：卡内 10px 内边距 + 1px 描边 + 16:9 封面 + 8px 间距
-/// + 固定两行标题 + 1px 余量。
-double albumCardExtent(AppTokens tokens, double columnWidth) {
-  final pad = tokens.spaceSm + 2;
+/// 网格行高预算：卡内内边距 + 1px 描边 + 16:9 封面 + 6px 间距
+/// + [titleLines] 行标题 + 1px 余量。
+double albumCardExtent(
+  AppTokens tokens,
+  double columnWidth, {
+  int titleLines = 2,
+}) {
+  final pad = AlbumCard.paddingFor(tokens);
   final coverWidth = columnWidth - pad * 2 - 2;
   return pad * 2 +
       2 +
       coverWidth * 9 / 16 +
-      tokens.spaceSm +
-      AlbumCard.titleAreaHeight(tokens) +
+      AlbumCard.titleGap +
+      AlbumCard.titleAreaHeight(tokens, lines: titleLines) +
       1;
+}
+
+/// 按真实列宽量一遍整屏标题：全部一行放得下就返回 1，否则 2。
+///
+/// 这样「标题都很短」的频道能立刻收成一行高（不再留一条空标题带），
+/// 而长标题的频道仍然保留两行，不会出现整行省略号。
+int albumTitleLinesFor(
+  AppTokens tokens,
+  double columnWidth,
+  Iterable<String> titles, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final pad = AlbumCard.paddingFor(tokens);
+  final textWidth = columnWidth - pad * 2 - 2;
+  if (textWidth <= 0) return 2;
+  final style = tokens.bodyStyle.copyWith(
+    fontWeight: FontWeight.w700,
+    height: AlbumCard.titleHeightFactor,
+  );
+  for (final title in titles) {
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: textScaler,
+    )..layout(maxWidth: textWidth);
+    final overflow = painter.didExceedMaxLines;
+    painter.dispose();
+    if (overflow) return 2;
+  }
+  return 1;
 }

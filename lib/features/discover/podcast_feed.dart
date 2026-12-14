@@ -112,7 +112,15 @@ class _PodcastFeedState extends State<PodcastFeed> {
           final columns = gridColumnsFor(constraints.maxWidth);
           final colW =
               columnWidthFor(constraints.maxWidth, columns, tokens.spaceMd);
-          final childAspect = colW / albumCardExtent(tokens, colW);
+          // 标题行数按整屏标题量：都放得下一行就不为第二行留白
+          final titleLines = albumTitleLinesFor(
+            tokens,
+            colW,
+            _items.map((a) => a.title),
+            textScaler: MediaQuery.textScalerOf(context),
+          );
+          final childAspect =
+              colW / albumCardExtent(tokens, colW, titleLines: titleLines);
           return GridView.builder(
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(
@@ -131,6 +139,7 @@ class _PodcastFeedState extends State<PodcastFeed> {
             itemCount: _items.length,
             itemBuilder: (context, i) => AlbumCard(
               album: _items[i],
+              titleLines: titleLines,
               onTap: () => context.push('/album/${_items[i].id}'),
             ),
           );

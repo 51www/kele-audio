@@ -513,7 +513,7 @@ void main() {
     await h.dispose();
   });
 
-  test('P-08 倍速持久化；音量档与播放模式改为策略值（重启不保留手选）', () async {
+  test('P-08 倍速与播放模式持久化；音质改为跟随账号权限的策略值', () async {
     final h = makeHarness();
     final p = await h.start();
     final chapters = makeChapters();
@@ -529,9 +529,9 @@ void main() {
     final p2 = await h.restart();
     expect(p2.rate, 1.5);
     expect(p2.rateLabel, '1.5x');
-    // 设置项已下线：默认匿名最高档 132K、固定顺序播放
+    // 音质设置项已下线：默认匿名最高档 132K；模式回到播放页手动切换并持久化
     expect(p2.quality, AudioQuality.q132k);
-    expect(p2.mode, PlayMode.sequential);
+    expect(p2.mode, PlayMode.loopAll);
     await h.dispose();
   });
 
