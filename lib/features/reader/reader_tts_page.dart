@@ -418,9 +418,8 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
             final activeVoice = settings.activeVoice;
 
             // 切到 MiMo 且尚无探测缓存时，后台探测一次可用音色并刷新列表。
-            // Web 端探测要直连 MiMo 接口，会被 CORS 拦，直接用内置清单。
-            if (!kIsWeb &&
-                !mimoProbeStarted &&
+            // 网页版直连小米接口探测（CORS 已放行），失败自动沿用内置清单。
+            if (!mimoProbeStarted &&
                 kind == TtsEngineKind.mimo &&
                 settings.hasMimoApiKey &&
                 !settings.hasCachedMimoVoices) {
@@ -441,8 +440,9 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
                   Icons.phone_android_rounded,
                   kIsWeb ? '浏览器语音合成（Web Speech）' : '离线可用，音色随系统',
                 ),
-                // Web 端没有 Edge（浏览器发不出带 Sec-MS-GEC 的 WS 直连）；
-                // 豆包 / MiMo 改走同源中转 + 用户自己的凭据（BYOK），可以给出口。
+                // Web 端三种引擎都从用户自己的网络直连：Edge 由浏览器连微软
+                // （只有 Edge 浏览器能握手），MiMo 用用户自己的 Key 连小米。
+                // 豆包要登录 Cookie，浏览器带不出去，Web 端不提供。
                 if (!kIsWeb) ...[
                   engineItem(
                     TtsEngineKind.edge,
@@ -461,9 +461,9 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
                   ),
                 ] else ...[
                   engineItem(
-                    TtsEngineKind.doubao,
-                    Icons.auto_awesome_outlined,
-                    '用你自己的豆包 Cookie（只存本机）',
+                    TtsEngineKind.edge,
+                    Icons.cloud_outlined,
+                    '浏览器直连微软（仅 Edge 浏览器可用）',
                   ),
                   engineItem(
                     TtsEngineKind.mimo,

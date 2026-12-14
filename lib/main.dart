@@ -11,10 +11,14 @@ import 'app/di.dart';
 import 'core/services/player/audio_service_bridge.dart';
 import 'core/services/player/media_bridge.dart';
 import 'core/services/system/notification_permission.dart';
+import 'core/services/tts/tts_probe.dart';
 
 /// 入口：先完成本地装配（零网络），再上界面，最后后台预热。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 朗读直连自检：仅当 URL 带 `?ttsprobe=edge` 时才跑，结果只进控制台。
+  maybeRunTtsProbe();
 
   // M9.0：media_kit 全局初始化前置（幂等）。此前由 MediaKitEngine 构造时
   // 惰性触发，早于引擎创建使用 Player 实例（如 spike 页）会抛异常。

@@ -18,7 +18,6 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleTts } from './tts_relay.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
@@ -242,8 +241,6 @@ http
       void proxySimple(req, res, url, 'image/jpeg', 'public, max-age=604800');
     } else if (url.pathname === '/json') {
       void proxySimple(req, res, url, 'application/json; charset=utf-8', 'public, max-age=300');
-    } else if (url.pathname.startsWith('/tts/')) {
-      void handleTts(req, res, url);
     } else if (url.pathname === '/__health') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     } else {

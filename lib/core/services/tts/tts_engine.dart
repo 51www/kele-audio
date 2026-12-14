@@ -5,11 +5,16 @@ enum TtsEngineKind { system, edge, doubao, mimo }
 
 /// 当前平台可选的引擎。
 ///
-/// Web 端没有 dart:io：Edge 走 WebSocket 直连（还要 `Sec-MS-GEC` 与 Origin
-/// 校验）在浏览器里跑不通，所以不开放；豆包 / MiMo 改走同源 `/tts/*` 中转，
-/// 用**用户自己填的凭据**，属于 BYOK（自带凭据）。
+/// Web 端三种引擎**都从用户自己的网络直连**，本站服务器不参与任何朗读请求：
+/// - 系统：浏览器 Web Speech，本地合成；
+/// - Edge：浏览器 WebSocket 直连微软（只有 Edge 浏览器能握手，见
+///   `edge_tts_web_client.dart`），微软按用户 IP 计额度；
+/// - MiMo：浏览器直接请求小米接口，用用户自己的 API Key（CORS 已放行）。
+///
+/// 豆包做不到：握手要带 Cookie 头（浏览器不让设），跨站也不会带 doubao.com
+/// 的登录态，HTTP 接口还被 CORS 拦死，所以 Web 端不提供。
 List<TtsEngineKind> get availableTtsEngines => kIsWeb
-    ? const [TtsEngineKind.system, TtsEngineKind.doubao, TtsEngineKind.mimo]
+    ? const [TtsEngineKind.system, TtsEngineKind.edge, TtsEngineKind.mimo]
     : TtsEngineKind.values;
 
 extension TtsEngineKindX on TtsEngineKind {

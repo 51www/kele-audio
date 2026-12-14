@@ -323,8 +323,10 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
         if (kIsWeb) ...[
           const SizedBox(height: 8),
           Text(
-            '网页版：系统音色开箱即用；豆包 / MiMo 要用你自己的账号凭据，'
-            '凭据只存在这台电脑的浏览器里，音频经本站同源转发，不上传、不保存。',
+            '网页版：三种引擎都从你自己的网络直连，不经过本站服务器——'
+            '系统朗读本地合成；Edge 用微软在线音色（仅 Edge 浏览器能握手）；'
+            'MiMo 用你自己填的 API Key（只存在这台电脑的浏览器里）。'
+            '豆包需要登录 Cookie，浏览器带不出去，只在桌面版/手机版提供。',
             style: tokens.captionStyle,
           ),
         ],
@@ -361,6 +363,13 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
           ),
         ],
         if (settings.engine == TtsEngineKind.edge) ...[
+          if (kIsWeb && !TtsEdgeEngine.isSupported) ...[
+            Text(
+              TtsEdgeEngine.unsupportedHint,
+              style: tokens.captionStyle.copyWith(color: scheme.error),
+            ),
+            const SizedBox(height: 8),
+          ],
           Text('Edge 中文音色', style: tokens.captionStyle),
           const SizedBox(height: 6),
           for (final voice in edgeZhVoices)
@@ -584,13 +593,11 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
             children: [
               Text('MiMo 音色', style: tokens.captionStyle),
               const Spacer(),
-              // 探测音色要故意发一次非法请求拿 400 清单，浏览器会被 CORS 拦，
-              // 网页版沿用内置清单即可。
-              if (!kIsWeb)
-                TextButton(
-                  onPressed: _busy ? null : () => _probeMimoVoices(settings),
-                  child: const Text('探测可用音色'),
-                ),
+              // 小米接口对跨域全开（含 400 报错响应），网页版也能探测音色清单。
+              TextButton(
+                onPressed: _busy ? null : () => _probeMimoVoices(settings),
+                child: const Text('探测可用音色'),
+              ),
             ],
           ),
           for (final voice in settings.mimoVoiceOptions)

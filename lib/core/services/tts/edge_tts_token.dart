@@ -529,7 +529,11 @@ Uint8List _edgeSha256Digest(Uint8List data) {
     padded.addByte(0x00);
   }
   final lenBd = ByteData(8);
-  lenBd.setUint64(0, length * 8, Endian.big);
+  // 用两个 32 位字写长度：dart2js 不支持 setUint64（Web 端会直接抛
+  // Unsupported operation），而这里的 bit 长度远小于 2^32，高位恒为 0。
+  final bitLength = length * 8;
+  lenBd.setUint32(0, (bitLength ~/ 0x100000000) & _u32Mask, Endian.big);
+  lenBd.setUint32(4, bitLength & _u32Mask, Endian.big);
   padded.add(lenBd.buffer.asUint8List());
   final paddedBytes = padded.toBytes();
 

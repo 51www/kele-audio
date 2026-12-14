@@ -15,6 +15,13 @@ import 'tts_engine.dart';
 class TtsEdgeEngine implements TtsEngine {
   TtsEdgeEngine();
 
+  /// 非 Web 平台一律可用（桌面/手机走 dart:io 直连）。
+  static bool get isSupported => true;
+
+  /// 仅 Web 端在非 Edge 浏览器里展示，其它平台用不到。
+  static const String unsupportedHint =
+      'Edge 朗读只在 Edge 浏览器里可用，请改用系统朗读。';
+
   Player? _player;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<String>? _errorSub;
