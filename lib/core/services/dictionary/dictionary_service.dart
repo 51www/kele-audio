@@ -69,22 +69,41 @@ class DictionaryService extends ChangeNotifier {
     DioException? lastError;
     final attempts = <String>[];
     try {
-      final dir = await dictionaryDirectoryPath(version);
       final tempName = DictionaryPackConfig.tempFileName;
-      final temp = '$dir/$tempName';
       for (final url in sources) {
         try {
-          await _dio.download(
-            url,
-            temp,
-            cancelToken: _cancel,
-            options: Options(responseType: ResponseType.bytes),
-            onReceiveProgress: (count, length) {
-              received = count;
-              total = length > 0 ? length : 0;
-              notifyListeners();
-            },
-          );
+          if (kIsWeb) {
+            // 浏览器没有文件系统：直接收字节，再交给 IndexedDB 存储层。
+            final res = await _dio.get<List<int>>(
+              url,
+              cancelToken: _cancel,
+              options: Options(responseType: ResponseType.bytes),
+              onReceiveProgress: (count, length) {
+                received = count;
+                total = length > 0 ? length : 0;
+                notifyListeners();
+              },
+            );
+            await writeDictionaryBytes(
+              version,
+              tempName,
+              res.data ?? const <int>[],
+            );
+          } else {
+            final dir = await dictionaryDirectoryPath(version);
+            final temp = '$dir/$tempName';
+            await _dio.download(
+              url,
+              temp,
+              cancelToken: _cancel,
+              options: Options(responseType: ResponseType.bytes),
+              onReceiveProgress: (count, length) {
+                received = count;
+                total = length > 0 ? length : 0;
+                notifyListeners();
+              },
+            );
+          }
           final bytes = await readDictionaryBytes(version, tempName);
           _verify(bytes, mode);
           await _install(bytes, mode);

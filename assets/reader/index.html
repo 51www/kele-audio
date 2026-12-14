@@ -103,11 +103,47 @@ function handleTapZone(ev, width) {
   return false
 }
 
+// 桌面 Web 上「拖选文字」结束时浏览器也会补一次 click，落点是拖拽终点。
+// 用户常从行尾往左拖，终点正好落在左侧留白区，于是被当成翻页点击：
+// 页面一翻，选区连同划词条一起消失（表现就是「选中文字直接就翻页了」）。
+// 这里记录按下点与位移，位移超过阈值就判定为划选手势，不当点击处理。
+const DRAG_TAP_TOLERANCE = 8
+const dragState = new WeakMap()
+
+function trackDrag(doc) {
+  if (!doc || dragState.has(doc)) return
+  const st = { x: 0, y: 0, moved: false }
+  dragState.set(doc, st)
+  doc.addEventListener('pointerdown', ev => {
+    st.x = ev.clientX
+    st.y = ev.clientY
+    st.moved = false
+  }, true)
+  doc.addEventListener('pointermove', ev => {
+    if (st.moved) return
+    if (Math.hypot(ev.clientX - st.x, ev.clientY - st.y) > DRAG_TAP_TOLERANCE) st.moved = true
+  }, true)
+}
+
+function isSelectionGesture(doc, ev) {
+  const st = doc && dragState.get(doc)
+  if (st && st.moved) return true
+  let sel = null
+  try {
+    sel = doc && doc.getSelection ? doc.getSelection() : null
+  } catch (e) { sel = null }
+  // 已有非空选区时的点击是「取消选区/落点」，不该顺手翻页。
+  if (sel && !sel.isCollapsed && (sel.toString() || '').trim()) return true
+  return false
+}
+
 // 点击落在正文页码之外（分栏留白）时，事件目标是 foliate-view 本身，
 // 章内文档上的监听收不到，所以宿主元素上再兜一层。
 view.addEventListener('click', ev => {
   const a = ev.target.closest?.('a[href]')
   if (a) return
+  const cur = currentContents()
+  if (isSelectionGesture(cur && cur.doc, ev)) return
   if (handleTapZone(ev, window.innerWidth)) return
   post('onTapCenter', {})
 })
@@ -163,9 +199,11 @@ view.addEventListener('load', e => {
   doc.addEventListener('click', ev => {
     const a = ev.target.closest?.('a[href]')
     if (a) return
+    if (isSelectionGesture(doc, ev)) return
     if (handleTapZone(ev, doc.documentElement.clientWidth || window.innerWidth)) return
     post('onTapCenter', {})
   }, false)
+  trackDrag(doc)
   // 划词：长按/拖拽产生的选区在选区结束时回传 Dart（供划线与查词共用）。
   doc.addEventListener('selectionchange', () => scheduleSelectionCapture(doc))
   doc.addEventListener('mouseup', () => scheduleSelectionCapture(doc))

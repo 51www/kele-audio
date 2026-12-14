@@ -61,7 +61,7 @@ class _ReaderPageState extends State<ReaderPage>
   static const double _webTtsBarHeight = 84;
 
   /// 阅读器资源版本号：改了 assets/reader 就 +1，逼浏览器/WebView 丢缓存。
-  static const _readerAssetVersion = 2021;
+  static const _readerAssetVersion = 2022;
 
   /// 阅读器入口地址。
   ///
@@ -1020,6 +1020,19 @@ class _ReaderPageState extends State<ReaderPage>
                 ),
               ),
             ),
+            // Web 端划词条浮起时正文 iframe 被置为不可点（否则栏上按钮点不到），
+            // 于是「点正文取消选区」也没了落点：在正文区域铺一层透明层接管点击。
+            if (web && _selection != null && !_loading && _error == null)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: webInsetTop,
+                bottom: webInsetBottom,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _dismissSelection,
+                ),
+              ),
             if (_selection != null && !_loading && _error == null)
               Positioned(
                 left: (_selection!.x + _selection!.width / 2 - 118)
