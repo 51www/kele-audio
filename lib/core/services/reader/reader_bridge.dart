@@ -7,6 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../domain/reader_annotation.dart';
 import 'reader_typography.dart';
+import 'reader_web_channel.dart';
 
 /// 一本书在 WebView 内解析出的元数据（`onBookMeta`）。
 class ReaderBookMeta {
@@ -211,8 +212,15 @@ class ReaderBridge {
   bool get isReady => _ready;
 
   /// 必须在 `onWebViewCreated` 内调用（注册 JS handler + 保存 controller）。
+  ///
+  /// Web 端没有 `addJavaScriptHandler`（调用会抛 `UnimplementedError`），
+  /// 改走 `postMessage` 通道，回调口径与原生保持一致。
   void attach(InAppWebViewController controller) {
     _controller = controller;
+    if (kIsWeb) {
+      listenReaderMessages(_handle);
+      return;
+    }
     controller.addJavaScriptHandler(
       handlerName: handlerName,
       callback: _handle,
@@ -517,6 +525,7 @@ class ReaderBridge {
   void dispose() {
     _pending.clear();
     _controller = null;
+    if (kIsWeb) stopReaderMessages();
   }
 
   /// 未就绪时排队，就绪后按序补发。

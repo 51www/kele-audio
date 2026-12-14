@@ -48,6 +48,25 @@ class _ReaderPageState extends State<ReaderPage>
   /// WebViewAssetLoader 的 https 域名（androidx.webkit 默认域）。
   static const _assetDomain = 'appassets.androidplatform.net';
 
+  /// 阅读器资源版本号：改了 assets/reader 就 +1，逼浏览器/WebView 丢缓存。
+  static const _readerAssetVersion = 2020;
+
+  /// 阅读器入口地址。
+  ///
+  /// 原生端走 WebViewAssetLoader 把 flutter assets 映射到 https 域
+  ///（`file://` 下 ES module 会被 CORS 拦）；
+  /// Web 端没有 AssetLoader 这一层，但页面本身就由同一源提供，
+  /// 直接按站点根解析到 `assets/assets/reader/index.html` 即可。
+  static String get _readerUrl {
+    if (kIsWeb) {
+      return Uri.base
+          .resolve('assets/assets/reader/index.html?rv=$_readerAssetVersion')
+          .toString();
+    }
+    return 'https://$_assetDomain/assets/flutter_assets/assets/reader/index.html'
+        '?rv=$_readerAssetVersion';
+  }
+
   late final ReaderBridge _bridge;
   late final ReaderBookStore _books;
   late final ReaderActivityStore _activity;
@@ -868,22 +887,6 @@ class _ReaderPageState extends State<ReaderPage>
     context.watch<ReaderTypographyStore>();
     final tts = context.watch<TtsSession>();
 
-    if (kIsWeb) {
-      return Scaffold(
-        appBar: AppBar(title: Text(book?.title ?? '阅读')),
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(tokens.spaceLg),
-            child: Text(
-              '阅读功能请在 Android 端使用（Web 端仅调试预览）。',
-              textAlign: TextAlign.center,
-              style: tokens.bodyStyle,
-            ),
-          ),
-        ),
-      );
-    }
-
     if (book == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('阅读')),
@@ -927,12 +930,7 @@ class _ReaderPageState extends State<ReaderPage>
           children: [
             Positioned.fill(
               child: InAppWebView(
-                initialUrlRequest: URLRequest(
-                  url: WebUri(
-                    'https://$_assetDomain/assets/flutter_assets/assets/reader/index.html'
-                    '?rv=2019',
-                  ),
-                ),
+                initialUrlRequest: URLRequest(url: WebUri(_readerUrl)),
                 initialSettings: InAppWebViewSettings(
                   javaScriptEnabled: true,
                   transparentBackground: true,
@@ -942,10 +940,13 @@ class _ReaderPageState extends State<ReaderPage>
                   // 否则 WebView 会继续用旧桥协议（缺失段落索引字段）。
                   cacheEnabled: false,
                   cacheMode: CacheMode.LOAD_NO_CACHE,
-                  webViewAssetLoader: WebViewAssetLoader(
-                    domain: _assetDomain,
-                    pathHandlers: [AssetsPathHandler(path: '/assets/')],
-                  ),
+                  // Web 端没有 AssetLoader：页面走同源 http(s) 直连。
+                  webViewAssetLoader: kIsWeb
+                      ? null
+                      : WebViewAssetLoader(
+                          domain: _assetDomain,
+                          pathHandlers: [AssetsPathHandler(path: '/assets/')],
+                        ),
                 ),
                 onWebViewCreated: _bridge.attach,
                 onConsoleMessage: (controller, message) {

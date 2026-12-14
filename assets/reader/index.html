@@ -69,11 +69,16 @@ const view = document.getElementById('view')
 const status = document.getElementById('status')
 
 // ---- 桥：JS -> Dart ----------------------------------------------------
-// flutter_inappwebview 的 callHandler 是唯一通道；无桥时（浏览器直调）只打日志。
+// 优先用 flutter_inappwebview 的 callHandler（Android/iOS 等原生端）；
+// Web 端没有 callHandler，退回 postMessage 交给父页面（Flutter Web）转发。
 function post(name, payload) {
   const msg = { name, payload: payload ?? null, ts: Date.now() }
+  let sent = false
   if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
-    try { window.flutter_inappwebview.callHandler('readerMessage', msg) } catch (e) { /* ignore */ }
+    try { window.flutter_inappwebview.callHandler('readerMessage', msg); sent = true } catch (e) { /* ignore */ }
+  }
+  if (!sent && window.parent && window.parent !== window) {
+    try { window.parent.postMessage({ channel: 'readerMessage', args: [msg] }, '*') } catch (e) { /* ignore */ }
   }
   console.log('READER_MSG ' + JSON.stringify(msg))
 }
