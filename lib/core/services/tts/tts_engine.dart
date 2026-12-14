@@ -1,7 +1,16 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 /// 听书引擎类型（docs/reader-design.md §5.1）。
 enum TtsEngineKind { system, edge, doubao, mimo }
+
+/// 当前平台可选的引擎。
+///
+/// Web 端没有 dart:io：Edge 走 WebSocket 直连（还要 `Sec-MS-GEC` 与 Origin
+/// 校验）在浏览器里跑不通，所以不开放；豆包 / MiMo 改走同源 `/tts/*` 中转，
+/// 用**用户自己填的凭据**，属于 BYOK（自带凭据）。
+List<TtsEngineKind> get availableTtsEngines => kIsWeb
+    ? const [TtsEngineKind.system, TtsEngineKind.doubao, TtsEngineKind.mimo]
+    : TtsEngineKind.values;
 
 extension TtsEngineKindX on TtsEngineKind {
   String get storageValue => name;

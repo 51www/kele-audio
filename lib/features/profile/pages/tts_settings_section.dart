@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -158,7 +159,8 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
       } catch (e) {
         if (mounted) {
           setState(() => _status = '豆包连通性失败：${_cleanError(e)}；'
-              '请确认 Cookie 有效且未过期，或改用 Edge 朗读');
+              '请确认 Cookie 有效且未过期，'
+              '${kIsWeb ? '或改用系统朗读' : '或改用 Edge 朗读'}');
         }
       }
     });
@@ -254,7 +256,8 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
       } catch (e) {
         if (mounted) {
           setState(() => _status = 'MiMo 连通性失败：${_cleanError(e)}；'
-              '请确认 API Key 有效，或改用 Edge 朗读');
+              '请确认 API Key 有效，'
+              '${kIsWeb ? '或改用系统朗读' : '或改用 Edge 朗读'}');
         }
       }
     });
@@ -305,7 +308,7 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final kind in TtsEngineKind.values)
+            for (final kind in availableTtsEngines)
               ChoiceChip(
                 label: Text(kind.label),
                 selected: settings.engine == kind,
@@ -317,6 +320,14 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
               ),
           ],
         ),
+        if (kIsWeb) ...[
+          const SizedBox(height: 8),
+          Text(
+            '网页版：系统音色开箱即用；豆包 / MiMo 要用你自己的账号凭据，'
+            '凭据只存在这台电脑的浏览器里，音频经本站同源转发，不上传、不保存。',
+            style: tokens.captionStyle,
+          ),
+        ],
         const SizedBox(height: 14),
         if (settings.engine == TtsEngineKind.system) ...[
           _VoiceDropdown(
@@ -436,6 +447,14 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
               color: scheme.onSurfaceVariant,
             ),
           ),
+          if (kIsWeb) ...[
+            const SizedBox(height: 4),
+            Text(
+              '网页版只使用第一行 Cookie，不做多账号轮换；音频经本站同源转发，'
+              '凭据只在这次请求里用一下，不保存、不写日志。',
+              style: tokens.captionStyle.copyWith(color: scheme.error),
+            ),
+          ],
           const SizedBox(height: 8),
           TextField(
             controller: _cookieController,
@@ -468,9 +487,9 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
           const SizedBox(height: 6),
           Text(
             '已配置 ${DoubaoTtsCookiePool.parse(settings.doubaoCookie).length} 个 Cookie'
-            '${DoubaoTtsCookiePool.parse(settings.doubaoCookie).length > 1 ? '（自动轮换）' : ''}。'
+            '${settings.doubaoCookie.contains('\n') && !kIsWeb ? '（自动轮换）' : ''}。'
             '朗读采用多句合并以减少请求；豆包为实验性引擎，接口/风控可能变化，'
-            '不稳定时请切回 Edge 或系统朗读。',
+            '${kIsWeb ? '不稳定时请切回系统朗读' : '不稳定时请切回 Edge 或系统朗读'}。',
             style: tokens.captionStyle.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -565,10 +584,13 @@ class _TtsSettingsSectionState extends State<TtsSettingsSection> {
             children: [
               Text('MiMo 音色', style: tokens.captionStyle),
               const Spacer(),
-              TextButton(
-                onPressed: _busy ? null : () => _probeMimoVoices(settings),
-                child: const Text('探测可用音色'),
-              ),
+              // 探测音色要故意发一次非法请求拿 400 清单，浏览器会被 CORS 拦，
+              // 网页版沿用内置清单即可。
+              if (!kIsWeb)
+                TextButton(
+                  onPressed: _busy ? null : () => _probeMimoVoices(settings),
+                  child: const Text('探测可用音色'),
+                ),
             ],
           ),
           for (final voice in settings.mimoVoiceOptions)

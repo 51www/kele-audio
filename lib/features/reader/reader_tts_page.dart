@@ -418,7 +418,9 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
             final activeVoice = settings.activeVoice;
 
             // 切到 MiMo 且尚无探测缓存时，后台探测一次可用音色并刷新列表。
-            if (!mimoProbeStarted &&
+            // Web 端探测要直连 MiMo 接口，会被 CORS 拦，直接用内置清单。
+            if (!kIsWeb &&
+                !mimoProbeStarted &&
                 kind == TtsEngineKind.mimo &&
                 settings.hasMimoApiKey &&
                 !settings.hasCachedMimoVoices) {
@@ -439,7 +441,8 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
                   Icons.phone_android_rounded,
                   kIsWeb ? '浏览器语音合成（Web Speech）' : '离线可用，音色随系统',
                 ),
-                // Web 端 Edge / 豆包 / MiMo 是抛错的占位实现，不给出口。
+                // Web 端没有 Edge（浏览器发不出带 Sec-MS-GEC 的 WS 直连）；
+                // 豆包 / MiMo 改走同源中转 + 用户自己的凭据（BYOK），可以给出口。
                 if (!kIsWeb) ...[
                   engineItem(
                     TtsEngineKind.edge,
@@ -455,6 +458,17 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
                     TtsEngineKind.mimo,
                     Icons.record_voice_over_outlined,
                     '小米 MiMo，内置多种音色',
+                  ),
+                ] else ...[
+                  engineItem(
+                    TtsEngineKind.doubao,
+                    Icons.auto_awesome_outlined,
+                    '用你自己的豆包 Cookie（只存本机）',
+                  ),
+                  engineItem(
+                    TtsEngineKind.mimo,
+                    Icons.record_voice_over_outlined,
+                    '用你自己的 MiMo API Key（只存本机）',
                   ),
                 ],
                 SizedBox(height: tokens.spaceSm),

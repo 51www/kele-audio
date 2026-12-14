@@ -10,6 +10,7 @@
 //   /audio?u= → 音频流式转发，透传 Range
 //   /img?u=   → 封面图，补 CORS 与缓存
 //   /json?u=  → 苹果播客 JSON，补 CORS
+//   /tts/mimo、/tts/doubao → 朗读合成中转（凭据由请求头带入，不落盘不写日志）
 //   其余      → public/ 下的静态文件，找不到回落 index.html
 
 import http from 'node:http';
@@ -17,6 +18,7 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleTts } from './tts_relay.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
@@ -240,6 +242,8 @@ http
       void proxySimple(req, res, url, 'image/jpeg', 'public, max-age=604800');
     } else if (url.pathname === '/json') {
       void proxySimple(req, res, url, 'application/json; charset=utf-8', 'public, max-age=300');
+    } else if (url.pathname.startsWith('/tts/')) {
+      void handleTts(req, res, url);
     } else if (url.pathname === '/__health') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     } else {
