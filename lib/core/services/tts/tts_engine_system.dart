@@ -75,7 +75,11 @@ class TtsSystemEngine implements TtsEngine {
         debugPrint('[tts:system] 恢复默认语音失败：$e');
       }
     }
-    await _tts.setSpeechRate(androidRateFor(params.rate) / 2.0);
+    // Android 的 flutter_tts 会把入参乘 2 交给系统（所以先除以 2 抵消）；
+    // 浏览器 Web Speech 直接吃 0.1~10 的倍率，不能再除，否则整段慢一半。
+    await _tts.setSpeechRate(
+      kIsWeb ? params.rate.clamp(0.5, 2.0) : androidRateFor(params.rate) / 2.0,
+    );
     await _tts.setPitch(params.pitch);
   }
 

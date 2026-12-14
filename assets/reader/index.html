@@ -173,17 +173,36 @@ view.addEventListener('load', e => {
 })
 
 // 桌面 Web：方向键/PageUp/PageDown 翻页（触屏端没有物理键盘，不影响原生）。
+function pagerKey(key) {
+  if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') {
+    window.reader?.next?.()
+    return true
+  }
+  if (key === 'ArrowLeft' || key === 'PageUp') {
+    window.reader?.prev?.()
+    return true
+  }
+  return false
+}
+
 window.addEventListener('keydown', ev => {
   const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : ''
   if (tag === 'input' || tag === 'textarea' || ev.isComposing) return
-  if (ev.key === 'ArrowRight' || ev.key === 'PageDown') {
-    ev.preventDefault()
-    window.reader?.next?.()
-  } else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') {
-    ev.preventDefault()
-    window.reader?.prev?.()
-  }
+  if (pagerKey(ev.key)) ev.preventDefault()
 })
+
+// 父页面转发进来的按键（web/index.html 的 readerKey 通道）。
+// 用户点过 Flutter 控件后焦点在父页面，本 iframe 的 keydown 收不到，靠这条补上。
+window.addEventListener('message', ev => {
+  const d = ev.data || {}
+  if (d.channel !== 'readerKey') return
+  pagerKey(d.key)
+})
+
+// 点正文时把焦点交给 iframe 文档，键盘事件才会进到本页而不是父页面。
+document.addEventListener('pointerdown', () => {
+  try { window.focus() } catch (e) { /* ignore */ }
+}, true)
 
 // ---- 状态 ---------------------------------------------------------------
 let lastStyle = null

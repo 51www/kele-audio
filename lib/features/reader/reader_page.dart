@@ -18,6 +18,7 @@ import '../../core/services/reader/reader_activity_store.dart';
 import '../../core/services/reader/reader_annotation_store.dart';
 import '../../core/services/reader/reader_bridge.dart';
 import '../../core/services/reader/reader_import_service.dart';
+import '../../core/services/reader/reader_pointer_gate.dart';
 import '../../core/services/reader/reader_progress_store.dart';
 import '../../core/services/reader/reader_typography.dart';
 import '../../core/services/reader/pdf_page_map.dart';
@@ -48,8 +49,19 @@ class _ReaderPageState extends State<ReaderPage>
   /// WebViewAssetLoader 的 https 域名（androidx.webkit 默认域）。
   static const _assetDomain = 'appassets.androidplatform.net';
 
+  /// Web 端顶/底栏的常驻高度。
+  ///
+  /// Web 上平台视图就是一张铺满区域的 iframe，Flutter 画在它上面的按钮只有
+  /// 画面没有命中（画布层 pointer-events: none，点击直接落进 iframe），
+  /// 所以正文区必须按这两条栏的高度内缩，按钮才点得到。
+  static const double _webTopBarHeight = 64;
+  static const double _webBottomBarHeight = 56;
+
+  /// Web 端听书控制条的高度（叠在底栏上方，同样要让正文内缩）。
+  static const double _webTtsBarHeight = 84;
+
   /// 阅读器资源版本号：改了 assets/reader 就 +1，逼浏览器/WebView 丢缓存。
-  static const _readerAssetVersion = 2020;
+  static const _readerAssetVersion = 2021;
 
   /// 阅读器入口地址。
   ///
@@ -138,15 +150,21 @@ class _ReaderPageState extends State<ReaderPage>
       },
       onTapCenter: () {
         if (!mounted) return;
+        // Web 端顶/底栏常驻（正文区按栏高内缩），不做显隐切换：
+        // 一旦隐藏就再也点不出来，等于把目录/朗读/排版全锁死。
+        if (kIsWeb) return;
         setState(() => _toolbarVisible = !_toolbarVisible);
       },
       onSelection: (selection) {
         if (!mounted) return;
+        // Web：划词条画在 iframe 上，弹着的时候要让 iframe 交出指针。
+        if (kIsWeb) setReaderPointerPassthrough(true);
         setState(() => _selection = selection);
       },
       onSelectionCleared: () {
         if (!mounted || _selection == null) return;
         setState(() => _selection = null);
+        if (kIsWeb) setReaderPointerPassthrough(false);
       },
       onAnnotationTap: _onAnnotationTap,
       onError: (message) {
@@ -178,6 +196,9 @@ class _ReaderPageState extends State<ReaderPage>
   void didPushNext() {
     _routeVisible = false;
     _syncReadingClock();
+    // Web：目录/排版/听书页等 Flutter 路由盖上来时，正文 iframe 交出指针，
+    // 否则弹层里的按钮同样点不到（事件全被下面的 iframe 吃掉）。
+    if (kIsWeb) setReaderPointerPassthrough(true);
   }
 
   /// 覆盖页退出，阅读页重新露出。
@@ -185,6 +206,7 @@ class _ReaderPageState extends State<ReaderPage>
   void didPopNext() {
     _routeVisible = true;
     _syncReadingClock();
+    if (kIsWeb) setReaderPointerPassthrough(_selection != null);
     // 从播放页返回：以朗读段落为准重新锚定正文，避免停在用户浏览的旧页。
     if (_tts.active && _tts.bookId == widget.bookId) {
       unawaited(_anchorToTtsParagraph());
@@ -762,28 +784,53 @@ class _ReaderPageState extends State<ReaderPage>
     }
   }
 
+  /// Web 端：弹层期间让正文 iframe 停止接收指针，关闭后还给正文。
+  ///
+  /// 只改 iframe 的 `pointer-events`，不动渲染，所以不会触发重新分栏。
+  Future<void> _withWebPassthrough(Future<void> Function() open) async {
+    if (!kIsWeb) {
+      await open();
+      return;
+    }
+    setReaderPointerPassthrough(true);
+    try {
+      await open();
+    } finally {
+      if (_selection == null) setReaderPointerPassthrough(false);
+    }
+  }
+
   void _openToc() {
-    showReaderTocSheet(
-      context,
-      items: List<ReaderTocItem>.from(_toc),
-      currentIndex: _location?.chapterIndex ?? 0,
-      onSelect: (item) {
-        if (item.href.isEmpty) {
-          _bridge.goToChapter(item.index);
-        } else {
-          _bridge.goToHref(item.href);
-        }
-      },
+    unawaited(
+      _withWebPassthrough(
+        () => showReaderTocSheet(
+          context,
+          items: List<ReaderTocItem>.from(_toc),
+          currentIndex: _location?.chapterIndex ?? 0,
+          onSelect: (item) {
+            if (item.href.isEmpty) {
+              _bridge.goToChapter(item.index);
+            } else {
+              _bridge.goToHref(item.href);
+            }
+          },
+        ),
+      ),
     );
   }
 
   void _openSettings() {
-    showReaderSettingsSheet(context, store: _typography);
+    unawaited(
+      _withWebPassthrough(
+        () => showReaderSettingsSheet(context, store: _typography),
+      ),
+    );
   }
 
   void _dismissSelection() {
     _bridge.clearSelection();
     if (mounted) setState(() => _selection = null);
+    if (kIsWeb) setReaderPointerPassthrough(false);
   }
 
   Future<void> _saveHighlight(ReaderAnnotationColor color) async {
@@ -923,37 +970,54 @@ class _ReaderPageState extends State<ReaderPage>
               .round()
         : book.progressPercent;
 
+    // Web 端：正文 iframe 必须按顶/底栏高度内缩，否则栏上的按钮被 iframe 盖住，
+    // 点击全部落进正文（目录、朗读、排版点不到就是这么来的）。
+    final bool web = kIsWeb;
+    final bool ttsBarVisible = tts.active && tts.bookId == book.id;
+    final double webInsetTop = web ? _webTopBarHeight : 0;
+    final double webInsetBottom = web
+        ? _webBottomBarHeight + (ttsBarVisible ? _webTtsBarHeight : 0)
+        : 0;
+
     return Scaffold(
       backgroundColor: scheme.surface,
       body: SafeArea(
         child: Stack(
           children: [
             Positioned.fill(
-              child: InAppWebView(
-                initialUrlRequest: URLRequest(url: WebUri(_readerUrl)),
-                initialSettings: InAppWebViewSettings(
-                  javaScriptEnabled: true,
-                  transparentBackground: true,
-                  supportZoom: false,
-                  disableContextMenu: true,
-                  // 本地 asset 不缓存：升级 APK 后必须拿到新版 index.html，
-                  // 否则 WebView 会继续用旧桥协议（缺失段落索引字段）。
-                  cacheEnabled: false,
-                  cacheMode: CacheMode.LOAD_NO_CACHE,
-                  // Web 端没有 AssetLoader：页面走同源 http(s) 直连。
-                  webViewAssetLoader: kIsWeb
-                      ? null
-                      : WebViewAssetLoader(
-                          domain: _assetDomain,
-                          pathHandlers: [AssetsPathHandler(path: '/assets/')],
-                        ),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: webInsetTop,
+                  bottom: webInsetBottom,
                 ),
-                onWebViewCreated: _bridge.attach,
-                onConsoleMessage: (controller, message) {
-                  if (message.message.startsWith('READER_MSG')) {
-                    debugPrint('[reader:console] ${message.message}');
-                  }
-                },
+                child: InAppWebView(
+                  initialUrlRequest: URLRequest(url: WebUri(_readerUrl)),
+                  initialSettings: InAppWebViewSettings(
+                    javaScriptEnabled: true,
+                    transparentBackground: true,
+                    supportZoom: false,
+                    disableContextMenu: true,
+                    // 本地 asset 不缓存：升级 APK 后必须拿到新版 index.html，
+                    // 否则 WebView 会继续用旧桥协议（缺失段落索引字段）。
+                    cacheEnabled: false,
+                    cacheMode: CacheMode.LOAD_NO_CACHE,
+                    // Web 端没有 AssetLoader：页面走同源 http(s) 直连。
+                    webViewAssetLoader: kIsWeb
+                        ? null
+                        : WebViewAssetLoader(
+                            domain: _assetDomain,
+                            pathHandlers: [
+                              AssetsPathHandler(path: '/assets/'),
+                            ],
+                          ),
+                  ),
+                  onWebViewCreated: _bridge.attach,
+                  onConsoleMessage: (controller, message) {
+                    if (message.message.startsWith('READER_MSG')) {
+                      debugPrint('[reader:console] ${message.message}');
+                    }
+                  },
+                ),
               ),
             ),
             if (_selection != null && !_loading && _error == null)
@@ -961,8 +1025,12 @@ class _ReaderPageState extends State<ReaderPage>
                 left: (_selection!.x + _selection!.width / 2 - 118)
                     .clamp(8.0, MediaQuery.of(context).size.width - 244)
                     .toDouble(),
-                top: (_selection!.y - 54)
-                    .clamp(8.0, MediaQuery.of(context).size.height - 72)
+                // 划词坐标是 iframe 视口坐标，Web 端要补上顶栏内缩的偏移。
+                top: (_selection!.y - 54 + webInsetTop)
+                    .clamp(
+                      webInsetTop + 8.0,
+                      MediaQuery.of(context).size.height - 72,
+                    )
                     .toDouble(),
                 child: ReaderSelectionBar(
                   onHighlight: () => _saveHighlight(ReaderAnnotationColor.yellow),
@@ -1034,6 +1102,8 @@ class _ReaderPageState extends State<ReaderPage>
                   child: IgnorePointer(
                     ignoring: !_toolbarVisible,
                     child: Container(
+                      // Web 端固定高度：正文 iframe 就是按这个值内缩的。
+                      height: web ? _webTopBarHeight : null,
                       color: scheme.surface,
                       padding: EdgeInsets.fromLTRB(
                         tokens.spaceXs,
@@ -1197,7 +1267,10 @@ class _ReaderPageState extends State<ReaderPage>
               Positioned(
                 left: tokens.spaceSm,
                 right: tokens.spaceSm,
-                bottom: _toolbarVisible ? 66 : tokens.spaceSm,
+                // Web 端压在底栏上方的内缩区里，按钮才点得到。
+                bottom: web
+                    ? _webBottomBarHeight + tokens.spaceXs
+                    : (_toolbarVisible ? 66 : tokens.spaceSm),
                 child: ReaderTtsBar(session: tts),
               ),
             // 底栏：进度 + 翻页
@@ -1214,6 +1287,8 @@ class _ReaderPageState extends State<ReaderPage>
                   child: IgnorePointer(
                     ignoring: !_toolbarVisible,
                     child: Container(
+                      // Web 端固定高度：正文 iframe 就是按这个值内缩的。
+                      height: web ? _webBottomBarHeight : null,
                       color: scheme.surface,
                       padding: EdgeInsets.fromLTRB(
                         tokens.spaceMd,

@@ -118,6 +118,11 @@ class TtsSettingsStore extends ChangeNotifier {
       if (legacyFieldFound) await _kv.setString(storageKey, jsonEncode(stored));
     }
 
+    // Web 端只有浏览器语音合成可用：Edge / 豆包 / MiMo 都依赖 dart:io 与自建代理，
+    // 在浏览器里是抛错的占位实现。存量设置即使是 edge 也在这里掰回系统引擎，
+    // 否则 Web 端点朗读只会得到「Web 端不支持 Edge 听书」。
+    if (kIsWeb) _engine = TtsEngineKind.system;
+
     // 设置（含 Cookie）可能来自启动加载，也可能来自备份还原。无论哪种，
     // 都要重置豆包轮询池与节流退避：否则导入新 Cookie 后仍沿用旧账号的
     // 失败冷却/退避，下一次朗读被无故限流，误判成「导入后风控」。

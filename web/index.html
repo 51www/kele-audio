@@ -41,6 +41,36 @@
     必须放在 flutter_bootstrap.js 之前同步加载。
   -->
   <script src="assets/packages/flutter_inappwebview_web/assets/web/web_support.js"></script>
+
+  <!--
+    Web 端阅读器键盘翻页。
+    阅读器在 iframe 里，它自己的 keydown 只在 iframe 文档拿到焦点时生效；
+    用户点过 Flutter 的目录/排版等控件后焦点回到父页面，按键就丢了。
+    这里把方向键/翻页键转发给阅读器 iframe（reader/index.html 监听 readerKey）。
+    弹层打开时 iframe 的 pointer-events 是 none，此时不转发，避免背景偷偷翻页。
+  -->
+  <script>
+    (function () {
+      var NAV_KEYS = { ArrowRight: 1, ArrowLeft: 1, PageUp: 1, PageDown: 1 };
+      window.addEventListener('keydown', function (e) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!NAV_KEYS[e.key]) return;
+        var t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        var frames = document.querySelectorAll('iframe');
+        for (var i = 0; i < frames.length; i++) {
+          var f = frames[i];
+          if (!f.src || f.src.indexOf('reader/index.html') < 0) continue;
+          if (f.style.pointerEvents === 'none') return;
+          try {
+            f.contentWindow.postMessage({ channel: 'readerKey', key: e.key }, '*');
+            e.preventDefault();
+          } catch (err) { /* 跨域等异常忽略 */ }
+          return;
+        }
+      });
+    })();
+  </script>
 </head>
 <body>
   <!--

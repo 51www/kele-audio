@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -436,23 +437,26 @@ class _ReaderTtsPageState extends State<ReaderTtsPage> {
                 engineItem(
                   TtsEngineKind.system,
                   Icons.phone_android_rounded,
-                  '离线可用，音色随系统',
+                  kIsWeb ? '浏览器语音合成（Web Speech）' : '离线可用，音色随系统',
                 ),
-                engineItem(
-                  TtsEngineKind.edge,
-                  Icons.cloud_outlined,
-                  '在线合成，音色更自然',
-                ),
-                engineItem(
-                  TtsEngineKind.doubao,
-                  Icons.auto_awesome_outlined,
-                  '需登录 Cookie，实验性引擎',
-                ),
-                engineItem(
-                  TtsEngineKind.mimo,
-                  Icons.record_voice_over_outlined,
-                  '小米 MiMo，内置多种音色',
-                ),
+                // Web 端 Edge / 豆包 / MiMo 是抛错的占位实现，不给出口。
+                if (!kIsWeb) ...[
+                  engineItem(
+                    TtsEngineKind.edge,
+                    Icons.cloud_outlined,
+                    '在线合成，音色更自然',
+                  ),
+                  engineItem(
+                    TtsEngineKind.doubao,
+                    Icons.auto_awesome_outlined,
+                    '需登录 Cookie，实验性引擎',
+                  ),
+                  engineItem(
+                    TtsEngineKind.mimo,
+                    Icons.record_voice_over_outlined,
+                    '小米 MiMo，内置多种音色',
+                  ),
+                ],
                 SizedBox(height: tokens.spaceSm),
                 Text(
                   '音色（切换后即时重读当前段）',
