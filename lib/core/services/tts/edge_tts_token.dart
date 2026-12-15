@@ -555,18 +555,35 @@ Uint8List _edgeSha256Digest(Uint8List data) {
   return out.buffer.asUint8List();
 }
 
+/// 32 位乘法，结果按 2^32 取模。
+///
+/// 浏览器里 Dart 的 int 就是 double，两个 32 位数直接相乘会超过 2^53 而丢精度
+/// ——Edge v2 令牌在 Web 端就是这么算错的（SHA 段对、CS64 段全错）。拆成
+/// 16 位半脏乘，每步乘积最大 2^33，double 可以精确表示。
+int _edgeMul32(int a, int b) {
+  final x = a & _u32Mask;
+  final y = b & _u32Mask;
+  final xLo = x & 0xFFFF;
+  final xHi = (x >> 16) & 0xFFFF;
+  final yLo = y & 0xFFFF;
+  final yHi = (y >> 16) & 0xFFFF;
+  final low = xLo * yLo;
+  final mid = (xLo * yHi + xHi * yLo) & 0xFFFF;
+  return (low + mid * 0x10000) & _u32Mask;
+}
+
 List<int> _edgeCs64Digest(Uint8List data, Uint8List digest) {
   final mask = _u32Mask;
   final bd = ByteData.sublistView(digest);
   int keyA = bd.getUint32(0, Endian.little) | 1;
   int keyB = bd.getUint32(4, Endian.little) | 1;
   final factors = [
-    (keyA * _edgeCs64Factor) & mask,
-    (keyB * _edgeCs64Factor) & mask,
+    _edgeMul32(keyA, _edgeCs64Factor),
+    _edgeMul32(keyB, _edgeCs64Factor),
   ];
   final terms = <int>[
     for (int index = 0; index < _edgeCs64Coefficients.length; index++)
-      (_edgeCs64Coefficients[index][0] * factors[index % 2]) & mask
+      _edgeMul32(_edgeCs64Coefficients[index][0], factors[index % 2])
   ];
   final offsets = [for (final c in _edgeCs64Coefficients) c[1]];
 
@@ -576,15 +593,22 @@ List<int> _edgeCs64Digest(Uint8List data, Uint8List digest) {
   final dataWords = _edgeWordsLe4Even(prefixed);
   for (int index = 0; index < dataWords.length; index++) {
     final word = dataWords[index];
-    int term = (word * (index % 2 == 0 ? keyA : keyB)) & mask;
-    int offset =
-        (_edgeRol16(word) * (index % 2 == 0 ? 0xEF0569FB : 0xC31713DB)) & mask;
+    int term = _edgeMul32(word, index % 2 == 0 ? keyA : keyB);
+    int offset = _edgeMul32(
+      _edgeRol16(word),
+      index % 2 == 0 ? 0xEF0569FB : 0xC31713DB,
+    );
     if (index == 0) {
-      term += _edgeCs64Adjustment0 * factors[0];
+      term += _edgeMul32(_edgeCs64Adjustment0, factors[0]);
       offset += _edgeCs64Adjustment1;
     }
     terms.add(term & mask);
     offsets.add(offset & mask);
+  }
+  // 与参考实现一致：terms 成对消费，奇数补一对 0。
+  if (terms.length.isOdd) {
+    terms.add(0);
+    offsets.add(0);
   }
 
   int swapAcc = 0;
@@ -595,24 +619,26 @@ List<int> _edgeCs64Digest(Uint8List data, Uint8List digest) {
     final x = terms[index];
     final y = terms[index + 1];
     var t = _edgeRol16((offsets[index] + x) & mask);
-    var q = (t * 0x76F50F34) & mask;
-    swapAcc += ((_edgeRol16(q) * 0xC3EFEA97 + q) & mask);
+    var q = _edgeMul32(t, 0x76F50F34);
+    swapAcc += (_edgeMul32(_edgeRol16(q), 0xC3EFEA97) + q) & mask;
     t = _edgeRol16((offsets[index + 1] + y) & mask);
-    q = (t * 0x1881CE3C) & mask;
-    swapLast = (_edgeRol16(q) * 0x35BD1EC9 + q) & mask;
+    q = _edgeMul32(t, 0x1881CE3C);
+    swapLast = (_edgeMul32(_edgeRol16(q), 0x35BD1EC9) + q) & mask;
     swapAcc = (swapAcc + swapLast) & mask;
 
-    state = (state * keyA + x) & mask;
-    state = (_edgeRol16(state) * 0xCF98B111) & mask;
-    state = (_edgeRol16(state) * 0x87085B9F) & mask;
-    state = (_edgeRol16(state) * 0x12CEB96D) & mask;
-    state = (_edgeRol16(state) * 0x257E1D83) & mask;
+    state = (_edgeMul32(state, keyA) + x) & mask;
+    state = _edgeMul32(_edgeRol16(state), 0xCF98B111);
+    state = _edgeMul32(_edgeRol16(state), 0x87085B9F);
+    state = _edgeMul32(_edgeRol16(state), 0x12CEB96D);
+    state = _edgeMul32(_edgeRol16(state), 0x257E1D83);
     acc += state;
-    t = (state * keyB + y) & mask;
-    t = (_edgeRol16(t) * 0xA27416F5) & mask;
-    t = (_edgeRol16(t) * 0xD38396FF) & mask;
-    state =
-        (_edgeRol16((_edgeRol16(t) * 0x7C932B89) & mask) * 0xBFA49F69) & mask;
+    t = (_edgeMul32(state, keyB) + y) & mask;
+    t = _edgeMul32(_edgeRol16(t), 0xA27416F5);
+    t = _edgeMul32(_edgeRol16(t), 0xD38396FF);
+    state = _edgeMul32(
+      _edgeRol16(_edgeMul32(_edgeRol16(t), 0x7C932B89)),
+      0xBFA49F69,
+    );
     acc = (acc + state) & mask;
   }
   return [swapLast ^ state, swapAcc ^ acc];
