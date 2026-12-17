@@ -100,6 +100,57 @@ class PodcastPageData {
   final int page;
 }
 
+/// 一条「最新单集」快照（书架「最近更新」用）。
+///
+/// 刻意**不进 `chapter` 表**：`loadShow` 会按「最新在前」重算整档节目的
+/// 章节 index，用 200 集的大请求只为了知道「有没有新集」既慢又会打乱索引。
+/// 书架只需要「哪一集、什么时候发的、多长」这三件事，走 [PodcastSource
+/// .fetchLatestEpisodes] 的小请求即可。
+class PodcastEpisodeInfo {
+  const PodcastEpisodeInfo({
+    required this.albumId,
+    required this.episodeId,
+    required this.trackId,
+    required this.title,
+    required this.releaseAt,
+    required this.durationSec,
+  });
+
+  final String albumId;
+
+  /// 与 `Chapter.id` 同口径（`{albumId}:{trackId}`），可直接播。
+  final String episodeId;
+
+  /// 苹果 trackId（播放地址按它取）。
+  final int trackId;
+
+  final String title;
+
+  /// 发布时间（毫秒时间戳），「新集」判定与倒序都用它。
+  final int releaseAt;
+
+  final int durationSec;
+
+  Map<String, dynamic> toJson() => {
+        'album_id': albumId,
+        'episode_id': episodeId,
+        'track_id': trackId,
+        'title': title,
+        'release_at': releaseAt,
+        'duration_sec': durationSec,
+      };
+
+  factory PodcastEpisodeInfo.fromJson(Map<String, dynamic> j) =>
+      PodcastEpisodeInfo(
+        albumId: '${j['album_id'] ?? ''}',
+        episodeId: '${j['episode_id'] ?? ''}',
+        trackId: (j['track_id'] as num?)?.toInt() ?? 0,
+        title: '${j['title'] ?? ''}',
+        releaseAt: (j['release_at'] as num?)?.toInt() ?? 0,
+        durationSec: (j['duration_sec'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// 苹果播客数据源：榜单 / 搜索 / 节目详情 / 单集直链 / 已读水位。
 class PodcastSource {
   PodcastSource({
@@ -288,6 +339,71 @@ class PodcastSource {
     throw StateError('这一集暂时没有可播放地址（可能已下架或超出最近 200 集）');
   }
 
+  /// 书架「最近更新」的轻量探测：只取最新 [limit] 集，**不落库、不动章节索引**。
+  ///
+  /// 与 [loadShow] 的分工：
+  /// - [loadShow] 是「进节目页」用的完整快照（最多 200 集，会重算 index）；
+  /// - 这里是「书架问一句有没有新集」的探针，1 次小请求、只认最新几集，
+  ///   顺手把单集直链写进内存缓存，用户在书架直接播放也能立刻命中。
+  ///
+  /// 返回按苹果原始顺序（最新在前）；一个节目都拿不到时返回空列表而不抛错，
+  /// 由调用方决定「保留上次快照」还是「显示同步失败」。
+  Future<List<PodcastEpisodeInfo>> fetchLatestEpisodes(
+    Album album, {
+    int limit = 5,
+  }) async {
+    final collectionId = _collectionIdOf(album.id);
+    if (collectionId == 0) return const [];
+    final regions = <String>[
+      if (album.region.isNotEmpty) album.region,
+      'cn',
+      'us',
+    ];
+    Object? lastError;
+    for (final region in regions.toSet()) {
+      try {
+        final data = await _get(lookupBase, {
+          'id': collectionId,
+          'entity': 'podcastEpisode',
+          'limit': limit,
+          'country': region,
+        });
+        final results = _asMap(data)?['results'];
+        if (results is! List || results.isEmpty) continue;
+        final items = <PodcastEpisodeInfo>[];
+        for (final raw in results) {
+          final m = _asMap(raw);
+          if (m == null) continue;
+          // 同一次 lookup 里第一条是节目本身（wrapperType == track），跳过。
+          if ('${m['wrapperType'] ?? ''}' != 'podcastEpisode') continue;
+          final trackId = _toInt(m['trackId']);
+          if (trackId == 0) continue;
+          final chapterId = Chapter.keyOf(album.id, trackId);
+          final url = '${m['episodeUrl'] ?? ''}';
+          if (url.isNotEmpty) _urls[chapterId] = _UrlCache(url, DateTime.now());
+          items.add(
+            PodcastEpisodeInfo(
+              albumId: album.id,
+              episodeId: chapterId,
+              trackId: trackId,
+              title: '${m['trackName'] ?? ''}'.trim(),
+              releaseAt: _parseDate(m['releaseDate']),
+              durationSec: (_toInt(m['trackTimeMillis']) / 1000).round(),
+            ),
+          );
+        }
+        if (items.isNotEmpty) return items;
+      } catch (e) {
+        lastError = e;
+        _log('[podcast] latest $collectionId@$region failed: $e');
+      }
+    }
+    if (lastError != null) {
+      _log('[podcast] latest $collectionId 全部失败：$lastError');
+    }
+    return const [];
+  }
+
   /// 作废某集的内存直链（P-05 自愈第一步）。
   void invalidateEpisode(String chapterId) => _urls.remove(chapterId);
 
@@ -305,6 +421,20 @@ class PodcastSource {
   /// 进详情页后把水位推到「现在」。
   Future<void> markChecked(String albumId) =>
       kv.setString(_checkedKey(albumId), '${DateTime.now().millisecondsSinceEpoch}');
+
+  /// 上次「更新检查」的时间（毫秒）；0 = 从未检查过。
+  ///
+  /// 与已读水位 [`lastCheckedAt`] 分开：这个只用于节流（多久问一次苹果），
+  /// 与「用户看过没」无关，避免刷新把新集角标刷没。
+  static String _syncedKey(String albumId) => 'podcast_sync_at:$albumId';
+
+  int lastSyncedAt(String albumId) =>
+      int.tryParse(kv.getString(_syncedKey(albumId)) ?? '') ?? 0;
+
+  Future<void> markSynced(String albumId) => kv.setString(
+        _syncedKey(albumId),
+        '${DateTime.now().millisecondsSinceEpoch}',
+      );
 
   /// 某节目的新集数：发布时间晚于上次水位。
   ///

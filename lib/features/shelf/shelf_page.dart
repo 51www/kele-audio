@@ -23,6 +23,7 @@ import '../../core/data/local_database.dart';
 import '../../core/domain/album.dart';
 import '../../core/domain/reader_book.dart';
 import '../../core/services/player/player_service.dart';
+import '../../core/services/podcast_updates.dart';
 import '../../core/services/reader/book_store.dart';
 import '../../core/services/reader/local_document_source.dart';
 import '../../core/services/reader/mobi_importer.dart';
@@ -35,6 +36,7 @@ import '../discover/album_card.dart';
 import '../reader/web_import_sheet.dart';
 import 'shelf_folders.dart';
 import 'shelf_tab.dart';
+import 'shelf_updates.dart';
 
 /// Tab 2 书架（PRD §5.3，M4 接入；分栏已合并为单一网格）。
 ///
@@ -130,12 +132,19 @@ String _entryKey(_ShelfEntry entry) => switch (entry) {
   _AlbumEntry(:final view) => ShelfFolder.albumKey(view.item.albumId),
 };
 
-class _ShelfPageState extends State<ShelfPage> {
+class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
   /// 类型筛选（排序固定「最近」，不再提供排序菜单）
   _ShelfFilter _filter = _ShelfFilter.all;
 
   /// 文件夹数据（KV 持久化，仅书架页使用，故不进全局 DI）
   late final ShelfFolderStore _folderStore;
+
+  /// 播客更新流（B 方案）：书架顶部「最近更新」的数据源。
+  /// 只服务这一页，随页面生命周期创建/销毁，不进全局 DI。
+  late final ShelfPodcastUpdates _updates;
+
+  /// 「最近更新」是否展开（默认 3 条，超出折叠）。
+  bool _updatesExpanded = false;
 
   final ScrollController _scroll = ScrollController();
 
@@ -154,12 +163,37 @@ class _ShelfPageState extends State<ShelfPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _folderStore = ShelfFolderStore(context.read<AppServices>().kv);
+    _updates = ShelfPodcastUpdates(
+      daos: context.read<Daos>(),
+      podcasts: context.read<PodcastSource>(),
+      kv: context.read<AppServices>().kv,
+    )..addListener(_onUpdatesChanged);
     // 旧版本备份/空壳收藏：进书架后静默补抓专辑元数据（最多 5 张，失败不打扰，
     // 点击卡片时再给出「重试」入口）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _backfillAlbumMeta());
     // 旧版本导入的本地 EPUB 没有封面：首帧后静默补一次（单本失败跳过）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _backfillLocalCovers());
+    // 播客更新检查：首帧后跑一轮（每档 6 小时一次，节流在服务里）。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncUpdates());
+  }
+
+  void _onUpdatesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 跑一轮播客更新检查（书架首帧 / 回到前台 / 下拉刷新）。
+  Future<void> _syncUpdates({bool force = false}) async {
+    await _updates.sync(force: force);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 隔夜回来：书架上的「最近更新」应该是新的，而不是昨晚那一版。
+      unawaited(_syncUpdates());
+    }
   }
 
   Future<void> _backfillLocalCovers() async {
@@ -169,6 +203,10 @@ class _ShelfPageState extends State<ShelfPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updates
+      ..removeListener(_onUpdatesChanged)
+      ..dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -227,6 +265,43 @@ class _ShelfPageState extends State<ShelfPage> {
     // 开播并显示播放条（点击播放条才进播放页），不随装载时序跳转
     // （原先 await 装载后 push，会出现播放条先弹出再跳页的突兀过渡）。
     unawaited(player.playAlbum(album)); // 不指定章节 → 自动续播到最后听的章节
+  }
+
+  /// 「最近更新」点一行：直接播这一集，并把它从清单里划掉。
+  ///
+  /// 不先进节目页：书架这一区的价值就是「一步听到最新一集」。
+  /// 章节对象按快照现场合成（不进 `chapter` 表，避免打乱节目页的索引），
+  /// 单集直链已在更新检查时写进 [PodcastSource] 的内存缓存，起播不用再等。
+  Future<void> _playUpdate(PodcastUpdateEntry entry) async {
+    final daos = context.read<Daos>();
+    final player = context.read<PlayerService>();
+    final chapter = Chapter(
+      id: entry.episode.episodeId,
+      albumId: entry.album.id,
+      // 序号只用于「第 N 集」文案；快照里拿不到全局序号，用现有集数兜底。
+      index: daos.chapters.countFor(entry.album.id),
+      title: entry.episode.title,
+      durationSec: entry.episode.durationSec,
+      cid: entry.episode.trackId,
+      releaseAt: entry.episode.releaseAt,
+    );
+    context.push('/player');
+    final ok = await player.playAlbum(
+      entry.album,
+      chapters: [chapter],
+      startIndex: 0,
+    );
+    // 起播成功才划掉；失败（取址被拦等）保留在清单里，避免「点过就丢了」。
+    if (ok) await _updates.markSeen(entry);
+  }
+
+  /// 进节目页（看全部集数 / 收藏 / 描述）。
+  ///
+  /// 回来后重算一次：详情页会推进角标水位，封面数字应该当场消失；
+  /// 「最近更新」清单只受播放和手动点掉影响，不受这次浏览干扰。
+  Future<void> _openShow(String albumId) async {
+    await context.push('/album/$albumId');
+    if (mounted) setState(() {});
   }
 
   /// 缺专辑信息的收藏：按 id 现拉元数据 + 曲目并合并入库。
@@ -508,6 +583,10 @@ class _ShelfPageState extends State<ShelfPage> {
 
     if (albumIds.isNotEmpty) {
       await context.read<ShelfController>().removeAll(albumIds);
+      // 移出书架的节目不再需要「最近更新」快照。
+      for (final id in albumIds) {
+        unawaited(_updates.forget(id));
+      }
     }
     if (!mounted) return;
     if (bookIds.isNotEmpty) {
@@ -949,14 +1028,9 @@ class _ShelfPageState extends State<ShelfPage> {
           onLongPress: () => _startSelectingBook(book.id),
         );
       case _AlbumEntry(:final view):
-        // 播客：左上角话筒角标，有新集时叠数字（进详情页后清零）
+        // 播客：左上角话筒角标，有新集时叠数字（进详情页 / 点过某一集后减少）
         final isPodcast = view.album?.source == ContentSource.apple;
-        final newCount = isPodcast
-            ? PodcastSource.newEpisodeCount(
-                context.read<Daos>().chapters.byAlbum(view.item.albumId),
-                context.read<PodcastSource>().lastCheckedAt(view.item.albumId),
-              )
-            : 0;
+        final newCount = isPodcast ? _updates.newCount(view.item.albumId) : 0;
         return _ShelfCard(
           cover: CoverImage(url: view.coverUrl, title: view.title),
           badge: isPodcast
@@ -977,9 +1051,12 @@ class _ShelfPageState extends State<ShelfPage> {
             if (_selecting) {
               _toggleAlbum(view.item.albumId);
             } else {
-              _resume(view.item.albumId);
+              // 卡片是「内容入口」：进节目页看全部集数（播客带最新一集，
+              // 听书带完整章节），出声统一交给右下角播放键。
+              _openShow(view.item.albumId);
             }
           },
+          onPlay: () => _resume(view.item.albumId),
           onLongPress: () => _startSelectingAlbum(view.item.albumId),
         );
     }
@@ -1117,48 +1194,72 @@ class _ShelfPageState extends State<ShelfPage> {
       kv: context.read<AppServices>().kv,
     ).latestUnfinished();
 
+    // 最近更新：只在「全部 / 播客」下出现（看书、听书时它只会碍事）。
+    final updateEntries =
+        _filter == _ShelfFilter.all || _filter == _ShelfFilter.podcast
+            ? _updates.entries()
+            : const <PodcastUpdateEntry>[];
+
     return SafeArea(
       bottom: false,
-      child: ListView(
-        controller: _scroll,
-        // 底部留白与常驻播放条保持独立安全间距（播放条在页面之外挂载）。
-        padding: EdgeInsets.only(bottom: tokens.spaceLg),
-        children: [
-          PageHeader(
-            title: '书架',
-            actions: _selecting
-                ? [_cancelSelectionAction()]
-                : [
-                    IconButton(
-                      tooltip: '导入',
-                      onPressed: _importing ? null : _showImportMenu,
-                      icon: _importing
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.library_add_outlined),
-                    ),
-                    IconButton(
-                      tooltip: '选择删除',
-                      onPressed: () => setState(() {
-                        _selecting = true;
-                        _selectedAlbums.clear();
-                        _selectedBooks.clear();
-                      }),
-                      icon: const Icon(Icons.checklist_rounded),
-                    ),
-                    _filterAction(),
-                  ],
-          ),
-
-          // ── 续读条：最近一条未读完的书 / 专辑（最多 1 条）───────
-          if (!_selecting && continueRecord != null)
-            ContinueRecordBar(
-              record: continueRecord,
-              onTap: () => openRecentRecord(context, continueRecord),
+      child: RefreshIndicator(
+        // 下拉 = 主动检查一次（忽略 6 小时节流）。
+        onRefresh: () => _syncUpdates(force: true),
+        child: ListView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          // 底部留白与常驻播放条保持独立安全间距（播放条在页面之外挂载）。
+          padding: EdgeInsets.only(bottom: tokens.spaceLg),
+          children: [
+            PageHeader(
+              title: '书架',
+              actions: _selecting
+                  ? [_cancelSelectionAction()]
+                  : [
+                      IconButton(
+                        tooltip: '导入',
+                        onPressed: _importing ? null : _showImportMenu,
+                        icon: _importing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.library_add_outlined),
+                      ),
+                      IconButton(
+                        tooltip: '选择删除',
+                        onPressed: () => setState(() {
+                          _selecting = true;
+                          _selectedAlbums.clear();
+                          _selectedBooks.clear();
+                        }),
+                        icon: const Icon(Icons.checklist_rounded),
+                      ),
+                      _filterAction(),
+                    ],
             ),
+
+            // ── 续读条：最近一条未读完的书 / 专辑（最多 1 条）───────
+            if (!_selecting && continueRecord != null)
+              ContinueRecordBar(
+                record: continueRecord,
+                onTap: () => openRecentRecord(context, continueRecord),
+              ),
+
+            // ── 最近更新：订阅节目的新集（B 方案）──────────────────
+            if (!_selecting)
+              ShelfUpdatesSection(
+                entries: updateEntries,
+                total: updateEntries.length,
+                syncing: _updates.syncing,
+                expanded: _updatesExpanded,
+                onToggleExpand: () =>
+                    setState(() => _updatesExpanded = !_updatesExpanded),
+                onRefresh: () => _syncUpdates(force: true),
+                onPlay: _playUpdate,
+                onOpenShow: (entry) => _openShow(entry.albumId),
+              ),
 
           // ── 多选删除操作条 ───────────────────────────────────────
           if (_selecting)
@@ -1349,7 +1450,8 @@ class _ShelfPageState extends State<ShelfPage> {
                 ),
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1425,6 +1527,7 @@ class _ShelfCard extends StatelessWidget {
     required this.selecting,
     required this.selected,
     required this.onTap,
+    this.onPlay,
     required this.onLongPress,
   });
 
@@ -1433,7 +1536,7 @@ class _ShelfCard extends StatelessWidget {
   /// 封面内角标：不占文本行，也不改变卡片等高。
   final Widget badge;
 
-  /// 角标位置：默认右下（集数/格式），播客放左上（多选态让位给勾选圈）。
+  /// 角标位置：默认左下（集数/格式），播客放左上（多选态让位给勾选圈）。
   final bool badgeOnTop;
 
   final String title;
@@ -1442,6 +1545,11 @@ class _ShelfCard extends StatelessWidget {
   final bool selecting;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 封面右下角的播放入口：点卡片是「进内容页」，点这里才是「直接出声」。
+  /// 为空时不渲染（文件缺失等不可播状态）。
+  final VoidCallback? onPlay;
+
   final VoidCallback onLongPress;
 
   @override
@@ -1473,7 +1581,13 @@ class _ShelfCard extends StatelessWidget {
                         child: selecting ? const SizedBox.shrink() : badge,
                       )
                     else
-                      Positioned(right: 4, bottom: 4, child: badge),
+                      Positioned(left: 4, bottom: 4, child: badge),
+                    if (onPlay != null && !selecting)
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: _CardPlayButton(onTap: onPlay!),
+                      ),
                     if (selecting)
                       Positioned(
                         left: 4,
@@ -1517,6 +1631,55 @@ class _ShelfCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 封面右下角的播放键：**独立命中区**，不会触发卡片的「进内容页」。
+///
+/// 只出现在专辑卡片上（播客 / 听书）：点一下续播上次那一集，
+/// 想找最新一集或完整目录就点卡片进节目页。本地书不设这个键，
+/// 打开阅读器后由正文页的耳机按钮起播。
+class _CardPlayButton extends StatelessWidget {
+  const _CardPlayButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: '直接播放',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: scheme.primary,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: 22,
+                color: scheme.onPrimary,
+              ),
+            ),
+          ),
         ),
       ),
     );

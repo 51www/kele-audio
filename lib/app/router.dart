@@ -141,8 +141,11 @@ class AppRouter {
       GoRoute(
         path: '/reader/:id',
         name: 'reader',
-        builder: (context, state) =>
-            ReaderPage(bookId: state.pathParameters['id'] ?? ''),
+        builder: (context, state) => ReaderPage(
+          bookId: state.pathParameters['id'] ?? '',
+          // 书架卡片的「朗读」按钮带 `?tts=1`：进正文后直接起播。
+          autoListen: state.uri.queryParameters['tts'] == '1',
+        ),
       ),
       // 14. 本地书听书播放页（M9.4）：播放条点条身进入，状态与阅读页同一会话
       GoRoute(

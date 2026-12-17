@@ -36,9 +36,15 @@ import 'reader_tts_bar.dart';
 ///
 /// 页面只通过 [ReaderBridge] 与 WebView 通信（协议见 docs/reader-design.md §4.2）。
 class ReaderPage extends StatefulWidget {
-  const ReaderPage({super.key, required this.bookId});
+  const ReaderPage({super.key, required this.bookId, this.autoListen = false});
 
   final String bookId;
+
+  /// 打开后自动开始朗读（书架卡片上的「朗读」按钮用 `?tts=1` 传入）。
+  ///
+  /// 点击书籍卡片进来时为 false：**看正文就只是看正文**，
+  /// 出声必须是用户的显式动作，否则在办公室/深夜点一下书架就会外放。
+  final bool autoListen;
 
   @override
   State<ReaderPage> createState() => _ReaderPageState();
@@ -106,6 +112,9 @@ class _ReaderPageState extends State<ReaderPage>
   ReaderProgress? _resumeTarget;
   bool _resumeSettled = false;
 
+  /// 待触发的「打开即朗读」（来自 [ReaderPage.autoListen]）。
+  bool _pendingAutoListen = false;
+
   /// PDF 页码映射侧车（非 PDF 为 null）。
   PdfPageMap? _pdfPageMap;
 
@@ -129,6 +138,7 @@ class _ReaderPageState extends State<ReaderPage>
     _annotations = context.read<ReaderAnnotationStore>();
     _typography = context.read<ReaderTypographyStore>();
     _tts = context.read<TtsSession>();
+    _pendingAutoListen = widget.autoListen;
     _bridge = ReaderBridge(
       onReady: () {
         _jsReady = true;
@@ -386,6 +396,18 @@ class _ReaderPageState extends State<ReaderPage>
         _loading = false;
         _error = null;
       });
+      // 自动朗读的兜底触发：个别文件（大 PDF）首帧 relocate 很晚，
+      // 不能只等那一次回调；_pendingAutoListen 保证总共只跑一次。
+      if (_pendingAutoListen) {
+        unawaited(
+          Future<void>.delayed(
+            const Duration(milliseconds: 600),
+            () {
+              if (mounted) _consumeAutoListen();
+            },
+          ),
+        );
+      }
       // 后台预热：提前初始化播放内核并预合成当前页首句，缩短点耳机到出声的
       // 等待。稍作延时等排版稳定；预热失败静默，不影响阅读或后续起播。
       unawaited(Future<void>.delayed(
@@ -503,6 +525,8 @@ class _ReaderPageState extends State<ReaderPage>
       }
       _resumeSettled = true;
     }
+    // 续读定位稳定后才允许自动起播（否则会从第 0 章开头念）。
+    _consumeAutoListen();
     // 暂停时翻页必须每次都对齐断点：它被放在进度 2 秒节流之前，
     // 否则快速翻几页后最后一次 relocate 被吞，播放键仍从旧段落（章首）恢复。
     unawaited(_syncPausedTtsToView(location));
@@ -597,6 +621,24 @@ class _ReaderPageState extends State<ReaderPage>
     if (paras.isEmpty) return 0;
     final index = (local * paras.length).floor();
     return index.clamp(0, paras.length - 1);
+  }
+
+  /// 消费「打开即朗读」标记：正文定位完成后只触发一次。
+  void _consumeAutoListen() {
+    if (!_pendingAutoListen || !_opened) return;
+    _pendingAutoListen = false;
+    final book = _books.byId(widget.bookId);
+    if (book == null) return;
+    unawaited(_startAutoListen(book));
+  }
+
+  /// 自动起播：同一本已在播就什么都不做，暂停态则继续，其余走正常起播链路。
+  Future<void> _startAutoListen(ReaderBook book) async {
+    if (_tts.active && _tts.bookId == book.id) {
+      if (_tts.paused) await _tts.resume();
+      return;
+    }
+    await _toggleTts(book);
   }
 
   Future<void> _toggleTts(ReaderBook book) async {
