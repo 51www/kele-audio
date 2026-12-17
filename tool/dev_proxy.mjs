@@ -162,6 +162,13 @@ async function proxyAudio(req, res, url) {
       if (!HOP_BY_HOP.has(k.toLowerCase())) out[k] = v;
     }
     out['access-control-allow-origin'] = '*'; // 本地预览放开
+    // `content-length` 在 HOP_BY_HOP 里是按「改了 body」的通用场景剥掉的；
+    // 音频是 `up.pipe(res)` 原样透传，剥掉会退化成 chunked，媒体元素拿不到
+    // 总长度 → seekable 恒为空区间 → 拖进度被浏览器静默丢弃（Web 听书拖不动）。
+    const lenKey = Object.keys(up.headers).find(
+      (k) => k.toLowerCase() === 'content-length',
+    );
+    if (lenKey) out['content-length'] = up.headers[lenKey];
     out['x-kele-via'] = `dev_proxy/audio ${Date.now() - started}ms`;
     res.writeHead(up.statusCode || 502, out);
     up.pipe(res); // 流式：不把整段音频缓冲进内存

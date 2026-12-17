@@ -154,6 +154,12 @@ function proxyAudio(req, res, url) {
       if (!HOP_BY_HOP.has(k.toLowerCase())) out[k] = v;
     }
     out['access-control-allow-origin'] = '*';
+    // 同 tool/dev_proxy.mjs：音频是原样流式透传，剥掉 content-length 会退化成
+    // chunked，浏览器媒体元素拿不到总长度 → seekable 恒为空 → 拖进度无效。
+    const lenKey = Object.keys(up.headers).find(
+      (k) => k.toLowerCase() === 'content-length',
+    );
+    if (lenKey) out['content-length'] = up.headers[lenKey];
     res.writeHead(up.statusCode || 502, out);
     up.pipe(res);
   });
