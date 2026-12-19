@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.4.9+2031
+version: 1.5.0+2040
 
 environment:
   sdk: ^3.13.5
@@ -54,7 +54,6 @@ dependencies:
   # M8 Web 端 IndexedDB 访问（dart:html 已弃用的官方替代）
   web: ^1.1.0
   # 扫码登录二维码渲染（M5 账号绑定，abts 同款选型）
-  qr_flutter: ^4.1.0
   # 数据备份：AES-CBC + PBKDF2 + HMAC（纯 Dart，Web/Android 通用）
   pointycastle: ^3.9.1
   # 数据备份：系统选文件 / 桌面端另存为

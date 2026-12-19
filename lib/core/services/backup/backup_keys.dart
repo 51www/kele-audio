@@ -1,4 +1,3 @@
-import '../../api/bili_client.dart';
 import '../../data/local_database.dart';
 import '../../data/table.dart';
 import '../offline/offline_cache_service.dart';
@@ -69,7 +68,6 @@ class BackupWhitelist {
   /// 敏感字段（登录态等）：单独放 payload.secure，导出前可评估是否携带。
   /// 登录态属用户自己的凭据，随备份迁移可省去换机后重扫。
   static const List<({String key, String label})> secureItems = [
-    (key: BiliClient.prefCookie, label: 'B 站登录态'),
     (key: TtsSettingsStore.doubaoCookieStorageKey, label: '豆包登录态'),
     (key: TtsSettingsStore.mimoKeyStorageKey, label: 'MiMo 朗读 API Key'),
   ];

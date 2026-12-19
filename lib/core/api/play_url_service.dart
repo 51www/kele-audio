@@ -148,7 +148,7 @@ class PlayUrlService {
           query: {
             'bvid': bvid,
             'cid': cid,
-            'qn': AudioQuality.q192k.trackId,
+            'qn': 30280, // 192K 音轨 id：匿名请求下的请求参数上限（实际档位由 dash.audio 挑）
             'fnval': 16, // DASH（PRD M2 任务 2；M0 冒烟已验证）
             'fnver': 0,
             'fourk': 1,
@@ -241,16 +241,6 @@ class PlayUrlService {
 
     final sorted = [...result.tracks]
       ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
-
-    // Hi-Res：flac 置顶；缺档时 192K 起降级（不走「最接近」逻辑，否则会先落到 132K）
-    if (quality == AudioQuality.qHiRes) {
-      collect(result.flac);
-      for (final t in sorted) {
-        collect(t);
-      }
-      collect(result.dolby);
-      return seen.toList();
-    }
 
     // 目标档位（或最接近的一档）优先
     final target = sorted.where((t) => t.id == quality.trackId).toList();

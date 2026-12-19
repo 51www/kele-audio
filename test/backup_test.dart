@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:kele_audio/core/api/bili_client.dart';
 import 'package:kele_audio/core/api/key_value_store.dart';
 import 'package:kele_audio/core/data/local_database.dart';
 import 'package:kele_audio/core/data/table.dart';
@@ -98,7 +97,7 @@ Future<void> seedAlbum(LocalDatabase db) async {
   ]);
 }
 
-/// 在源设备上造一份典型数据（设置 KV + 三表 + 登录态）。
+/// 在源设备上造一份典型数据（设置 KV + 三表 + 凭据）。
 Future<void> seedSource(
   MemoryKeyValueStore kv,
   LocalDatabase db,
@@ -107,7 +106,6 @@ Future<void> seedSource(
   await kv.setString(SettingsStore.keyWifiOnly, '0');
   await kv.setString('player_rate', '1.5');
   await kv.setString('theme_preset', '3');
-  await kv.setString(BiliClient.prefCookie, 'SESSDATA=abc; buvid3=xyz');
   await kv.setString(
     TtsSettingsStore.doubaoCookieStorageKey,
     'sessionid=doubao; uid_tt=tt',
@@ -120,7 +118,7 @@ Future<void> seedSource(
 }
 
 void main() {
-  test('明文备份导出再导入，数据一致（整体覆盖三表 + 设置 + 登录态）', () async {
+  test('明文备份导出再导入，数据一致（整体覆盖三表 + 设置 + 凭据）', () async {
     final src = device();
     await seedSource(src.kv, src.db);
 
@@ -132,7 +130,6 @@ void main() {
     expect(dst.kv.getString(SettingsStore.keyWifiOnly), '0');
     expect(dst.kv.getString('player_rate'), '1.5');
     expect(dst.kv.getString('theme_preset'), '3');
-    expect(dst.kv.getString(BiliClient.prefCookie), 'SESSDATA=abc; buvid3=xyz');
     expect(
       dst.kv.getString(TtsSettingsStore.doubaoCookieStorageKey),
       'sessionid=doubao; uid_tt=tt',
@@ -417,7 +414,7 @@ void main() {
       for (final item in BackupWhitelist.secureItems) item.key,
     };
     expect(secure.difference(allowedSecure), isEmpty);
-    expect(secure, contains(BiliClient.prefCookie));
+    expect(secure, isNot(contains('bili_cookie')), reason: '登录功能已下线，登录态不再进备份');
     expect(secure, contains(TtsSettingsStore.doubaoCookieStorageKey));
   });
 

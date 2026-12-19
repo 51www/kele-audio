@@ -9,11 +9,10 @@ import '../core/api/content_config.dart';
 import '../core/api/discover_source.dart';
 import '../core/api/play_url_service.dart';
 import '../core/api/podcast_source.dart';
-import '../core/api/subtitle_source.dart';
 import '../core/data/daos.dart';
 import '../core/data/discover_cache.dart';
 import '../core/data/local_database.dart';
-import '../core/services/bili_account_service.dart';
+import '../core/services/sync/webdav_sync_service.dart';
 import '../core/services/backup/backup_service.dart';
 import '../core/services/dictionary/dictionary_service.dart';
 import '../core/services/dictionary/dictionary_state_store.dart';
@@ -53,8 +52,8 @@ class KeleApp extends StatelessWidget {
         ChangeNotifierProvider<PlayerService>.value(value: services.player),
         ChangeNotifierProvider<ShelfController>.value(value: services.shelf),
         ChangeNotifierProvider<SettingsStore>.value(value: services.settings),
-        ChangeNotifierProvider<BiliAccountService>.value(
-          value: services.account,
+        ChangeNotifierProvider<WebdavSyncService>.value(
+          value: services.webdav,
         ),
         ChangeNotifierProvider<BackupService>.value(
           value: services.backup,
@@ -92,7 +91,6 @@ class KeleApp extends StatelessWidget {
         Provider<AlbumSource>.value(value: services.albums),
         Provider<PodcastSource>.value(value: services.podcasts),
         Provider<AlbumCatalog>.value(value: services.catalog),
-        Provider<SubtitleSource>.value(value: services.subtitle),
         Provider<ContentConfig>.value(value: services.content),
         ChangeNotifierProvider<OfflineCacheService>.value(
           value: services.offline,

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +10,6 @@ import '../../../app/widgets/theme_preset_picker.dart';
 import '../../../core/services/backup/backup_delivery.dart';
 import '../../../core/services/backup/backup_pick.dart';
 import '../../../core/services/backup/backup_service.dart';
-import '../../../core/services/bili_account_service.dart';
 import 'tts_settings_section.dart';
 import 'version_update_section.dart';
 
@@ -21,9 +21,9 @@ import 'version_update_section.dart';
 /// - 默认音质 / 默认播放模式：接入 M2 播放参数（同一套 PlayerPrefs key，
 ///   播放页临时切换与这里共享持久化）；后台自动播放下一章固定开启，不再暴露开关；
 /// - 高级设置：发现页「编辑精选」行显隐 + 分类显隐（「推荐」固定显示）；
-/// - 账号绑定：B 站扫码登录（绑定/解绑 + 资料展示，绑定后解锁高音质音源）；
 /// - 数据备份：本机数据打包导出（可选密码加密）/ 从备份文件还原，
-///   用于换机、重装后的数据迁移（云端数据不参与迁移）。
+///   用于换机、重装后的数据迁移（本地书文件走 WebDAV 同步）；
+/// - WebDAV 同步：用户自有网盘的配置/进度/本地书同步（仅 IO 平台）。
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
@@ -31,7 +31,6 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final theme = context.watch<ThemeController>();
-    final account = context.watch<BiliAccountService>();
     final backup = context.watch<BackupService>();
 
     return Scaffold(
@@ -82,26 +81,6 @@ class SettingsPage extends StatelessWidget {
           ),
           SizedBox(height: tokens.spaceMd),
           _SectionCard(
-            icon: Icons.link_rounded,
-            title: '账号绑定',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _BindingRow(
-                  icon: Icons.smart_display_outlined,
-                  title: 'B 站账号',
-                  subtitle: '绑定解锁 192K，大会员解锁 Hi-Res',
-                  status: account.bound
-                      ? (account.isVip ? '已绑定·大会员' : '已绑定')
-                      : '未绑定',
-                  bound: account.bound,
-                  onTap: () => context.push('/profile/bili-account'),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: tokens.spaceMd),
-          _SectionCard(
             icon: Icons.headphones_rounded,
             title: '本地书 · 听书',
             child: const TtsSettingsSection(),
@@ -115,7 +94,7 @@ class SettingsPage extends StatelessWidget {
               children: [
                 Text(
                   '把设置、书架、历史与进度、统计打包成备份文件，'
-                  '用于换机 / 重装后的数据迁移；云端数据不参与迁移。',
+                  '用于换机 / 重装后的数据迁移；本地书文件不参与文件备份。',
                   style: tokens.captionStyle,
                 ),
                 const SizedBox(height: 12),
@@ -141,6 +120,18 @@ class SettingsPage extends StatelessWidget {
                   const SizedBox(height: 12),
                   const Center(child: LinearProgressIndicator()),
                 ],
+                const SizedBox(height: 8),
+                if (!kIsWeb)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cloud_sync_outlined),
+                    title: const Text('WebDAV 同步'),
+                    subtitle: const Text(
+                      '同步到自有网盘：配置、进度与本地书文件（含 EPUB / PDF）',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push('/profile/webdav'),
+                  ),
               ],
             ),
           ),
@@ -438,62 +429,6 @@ class SettingsPage extends StatelessWidget {
     await context.read<ThemeController>().setChildren(!current);
   }
 
-}
-
-/// 账号绑定入口行：图标 + 标题/副标题 + 绑定状态，点击进入对应绑定页。
-class _BindingRow extends StatelessWidget {
-  const _BindingRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.status,
-    required this.onTap,
-    this.bound = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String status;
-  final bool bound;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(tokens.radiusMd),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: tokens.bodyStyle),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: tokens.captionStyle),
-                ],
-              ),
-            ),
-            Text(
-              status,
-              style: tokens.captionStyle.copyWith(
-                color: bound ? scheme.primary : null,
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, color: tokens.onHairline),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _SectionCard extends StatelessWidget {

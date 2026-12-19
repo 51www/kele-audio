@@ -73,9 +73,8 @@ class PlayerService extends ChangeNotifier
     _rate = prefs.rate;
     // 播放模式改回播放页手动切换：随会话持久化，缺省仍为顺序播放。
     _mode = prefs.mode;
-    // 音质设置项已下线：先取匿名可用最高档，账号态确认后由
-    // [setEntitlement] 自动升到 192K / Hi-Res。
-    _quality = AudioQuality.highestUnlocked(bound: false, isVip: false);
+    // 音质设置项已下线，只保留匿名可用档（默认 132K）。
+    _quality = AudioQuality.q132k;
     _stopAtChapterEnd = prefs.stopAtChapterEnd;
   }
 
@@ -163,8 +162,6 @@ class PlayerService extends ChangeNotifier
   double _rate = 1.0;
   PlayMode _mode = PlayMode.sequential;
   AudioQuality _quality = AudioQuality.q132k;
-  bool _bound = false;
-  bool _isVip = false;
   bool _stopAtChapterEnd = false;
 
   Duration _sleepRemaining = Duration.zero;
@@ -209,8 +206,6 @@ class PlayerService extends ChangeNotifier
   double get rate => _rate;
   PlayMode get mode => _mode;
   AudioQuality get quality => _quality;
-  bool get bound => _bound;
-  bool get isVip => _isVip;
   bool get stopAtChapterEnd => _stopAtChapterEnd;
   Duration get sleepRemaining => _sleepRemaining;
   bool get hasSleepTimer => _sleepTimer != null;
@@ -696,7 +691,7 @@ class PlayerService extends ChangeNotifier
     notifyListeners();
   }
 
-  /// 音质切换（64K / 132K / 192K / Hi-Res）：立即用新档位重新取址并续播。
+  /// 音质切换（64K / 132K）：立即用新档位重新取址并续播。
   Future<void> setQuality(AudioQuality q) async {
     if (q == _quality) return;
     _quality = q;
@@ -705,24 +700,6 @@ class PlayerService extends ChangeNotifier
     if (_mediaReady && hasSession) {
       await _recover(forceRefresh: true, reason: '切换音质 $q');
     }
-  }
-
-  /// 权限同步（绑定/大会员态）：音质不再让用户手选，始终取当前权限下
-  /// 能播的最高档——绑定后 132K → 192K，开大会员再升 Hi-Res；解绑或会员
-  /// 过期则同样自动回落。升档也走 [setQuality]，正在播时重取址续播不归零。
-  Future<void> setEntitlement({
-    required bool bound,
-    required bool isVip,
-  }) async {
-    final changed = bound != _bound || isVip != _isVip;
-    _bound = bound;
-    _isVip = isVip;
-    final best = AudioQuality.highestUnlocked(bound: bound, isVip: isVip);
-    if (best != _quality) {
-      await setQuality(best);
-      return;
-    }
-    if (changed) notifyListeners();
   }
 
   Future<void> setStopAtChapterEnd(bool v) async {
@@ -736,7 +713,7 @@ class PlayerService extends ChangeNotifier
     _rate = prefs.rate;
     // 模式由播放页手动切换（P-08 持久化）；音质仍是跟随账号权限的策略值。
     _mode = prefs.mode;
-    _quality = AudioQuality.highestUnlocked(bound: _bound, isVip: _isVip);
+    _quality = AudioQuality.q132k;
     _stopAtChapterEnd = prefs.stopAtChapterEnd;
     notifyListeners();
   }

@@ -5,11 +5,11 @@ import '../features/discover/album_detail_page.dart';
 import '../features/discover/discover_page.dart';
 import '../features/discover/search_page.dart';
 import '../features/discover/up_profile_page.dart';
-import '../features/profile/pages/bili_account_page.dart';
 import '../features/profile/pages/dictionary_page.dart';
 import '../features/profile/pages/downloads_page.dart';
 import '../features/profile/pages/settings_page.dart';
 import '../features/profile/pages/stats_page.dart';
+import '../features/profile/pages/webdav_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/player/player_page.dart';
 import '../features/reader/annotations_page.dart';
@@ -84,11 +84,11 @@ class AppRouter {
                   name: 'profile-settings',
                   builder: (context, state) => const SettingsPage(),
                 ),
-                // 12. B 站账号绑定（设置 → 账号绑定）
+                // 12. WebDAV 同步（设置 → WebDAV 同步）
                 GoRoute(
-                  path: 'bili-account',
-                  name: 'profile-bili-account',
-                  builder: (context, state) => const BiliAccountPage(),
+                  path: 'webdav',
+                  name: 'profile-webdav',
+                  builder: (context, state) => const WebdavPage(),
                 ),
                 // 10. 听书统计
                 GoRoute(

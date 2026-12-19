@@ -15,13 +15,11 @@ import '../core/api/play_source_router.dart';
 import '../core/api/play_url_service.dart';
 import '../core/api/podcast_source.dart';
 import '../core/api/prefs_kv_store.dart';
-import '../core/api/subtitle_source.dart';
 import '../core/api/up_profile_source.dart';
 import '../core/data/daos.dart';
 import '../core/data/discover_cache.dart';
 import '../core/data/local_database.dart';
 import '../core/services/backup/backup_service.dart';
-import '../core/services/bili_account_service.dart';
 import '../core/services/dictionary/dictionary_service.dart';
 import '../core/services/dictionary/dictionary_state_store.dart';
 import '../core/services/mini_player_controller.dart';
@@ -43,6 +41,7 @@ import '../core/services/reader/reader_typography.dart';
 import '../core/services/settings_store.dart';
 import '../core/services/shelf_controller.dart';
 import '../core/services/system/download_notification.dart';
+import '../core/services/sync/webdav_sync_service.dart';
 import '../core/services/tts/tts_engine.dart';
 import '../core/services/tts/tts_engine_doubao.dart';
 import '../core/services/tts/tts_engine_edge.dart';
@@ -68,7 +67,6 @@ class AppServices {
     required this.albums,
     required this.podcasts,
     required this.catalog,
-    required this.subtitle,
     required this.discover,
     required this.discoverCache,
     required this.progress,
@@ -77,7 +75,7 @@ class AppServices {
     required this.shelf,
     required this.settings,
     required this.offline,
-    required this.account,
+    required this.webdav,
     required this.backup,
     required this.readerBooks,
     required this.readerActivity,
@@ -119,9 +117,6 @@ class AppServices {
   /// 专辑目录门面：按专辑来源分发到 [albums] 或 [podcasts]
   final AlbumCatalog catalog;
 
-  /// 字幕（文稿）来源：内存缓存、失败回落空列表，不落库
-  final SubtitleSource subtitle;
-
   /// 发现页聚合源（合集/UP 优先 + 搜索补充 + 过滤去重）
   final DiscoverSource discover;
 
@@ -146,11 +141,11 @@ class AppServices {
   /// 离线缓存（M8）：整本缓存队列 + 缓存播放联动
   final OfflineCacheService offline;
 
-  /// B 站账号绑定（M5）：扫码登录状态机 + 绑定态/账号档案
-  final BiliAccountService account;
-
-  /// 数据备份 / 还原（本地文件，替代原 WebDAV 云同步）
+  /// 数据备份 / 还原（本地文件）
   final BackupService backup;
+
+  /// WebDAV 同步（用户自有网盘）：配置/进度/本地书文件
+  final WebdavSyncService webdav;
 
   /// 本地书元数据（M9.1）：独立数据域，不写 shelf / play_history / play_log
   final ReaderBookStore readerBooks;
@@ -239,7 +234,6 @@ class AppServices {
     final albums = AlbumSource(client: client, config: config, log: _log);
     final podcasts = PodcastSource(kv: kv, log: _log);
     final catalog = AlbumCatalog(bili: albums, podcast: podcasts, log: _log);
-    final subtitle = SubtitleSource(client: client, config: config, log: _log);
     final discover = DiscoverSource(
       client: client,
       config: config,
@@ -255,7 +249,6 @@ class AppServices {
     final progress = ProgressStore(daos);
     final prefs = PlayerPrefs(kv);
     final settings = SettingsStore(kv);
-    final account = BiliAccountService(client: client, kv: kv, log: _log);
     final miniPlayer = MiniPlayerController();
 
     // 本地书（M9.1）：独立 reader_* 数据域，启动只读本地、不发网络请求。
@@ -346,25 +339,25 @@ class AppServices {
       ),
     );
 
-    // 下载档位跟随默认音质（封顶 192K 由 OfflineCacheService 收口）
+    // 下载档位跟随默认音质（封顶 132K 由 OfflineCacheService 收口）
     offline.qualityProvider = () => player.quality;
 
-    // 权限同步（Q3）：绑定/大会员态变化 → 播放器档位钳制
-    // （解绑→132K、大会员过期→192K 回落，保证「所选即可播」）。
-    // 构造期账号态已从本地 Cookie/档案缓存恢复，可直接同步一次；
-    // 后续 nav 校准（warmup）与扫码登录/解绑都会经 notifyListeners 再触发。
-    void syncEntitlement() {
-      player
-          .setEntitlement(bound: account.bound, isVip: account.isVip)
-          .catchError((Object e) {
-        _log('sync entitlement error: $e');
-      });
+    // 数据落库后刷新各处内存缓存（备份导入 / WebDAV 下载共用）：
+    // 即时生效，重启只是兜底。
+    Future<void> refreshAfterDataChange() async {
+      await theme.load();
+      await shelf.reload();
+      player.reloadPrefs();
+      settings.notifyChanged();
+      await offline.initFlags(kv);
+      // 重读本地书元数据与阅读活动（备份已纳入 reader_* 数据域）。
+      await readerBooks.load();
+      await readerActivity.load();
+      await readerAnnotations.load();
+      await readerTypography.load();
+      await ttsSettings.load();
     }
 
-    syncEntitlement();
-    account.addListener(syncEntitlement);
-
-    // 数据备份 / 还原：导入落库后重载各处内存缓存（即时生效，重启只是兜底）
     final backup = BackupService(
       kv: kv,
       db: db,
@@ -372,27 +365,20 @@ class AppServices {
         final info = await PackageInfo.fromPlatform();
         return '${info.version}+${info.buildNumber}';
       },
-      afterRestore: () async {
-        await theme.load();
-        await shelf.reload();
-        player.reloadPrefs();
-        settings.notifyChanged();
-        await offline.initFlags(kv);
-        // 登录态：Cookie 从 KV 重新灌回运行中的会话 + 档案缓存重读
-        await client.reloadSessionFromKv();
-        account.reloadProfile();
-        await player
-            .setEntitlement(bound: account.bound, isVip: account.isVip)
-            .catchError((Object e) {
-          _log('restore entitlement error: $e');
-        });
-        // 备份还原后重读本地书元数据与阅读活动（M9.4 正式纳入备份）。
-        await readerBooks.load();
-        await readerActivity.load();
-        await readerAnnotations.load();
-        await readerTypography.load();
-        await ttsSettings.load();
+      afterRestore: refreshAfterDataChange,
+    );
+
+    // WebDAV 同步：用户自有网盘，同步集 = 备份白名单全量 + 本地书文件。
+    // Web 端浏览器直连被 CORS 拦，入口只在 IO 平台出现。
+    final webdav = WebdavSyncService(
+      kv: kv,
+      backup: backup,
+      readerBooks: readerBooks,
+      appVersionProvider: () async {
+        final info = await PackageInfo.fromPlatform();
+        return '${info.version}+${info.buildNumber}';
       },
+      afterSync: refreshAfterDataChange,
     );
 
     return AppServices._(
@@ -409,7 +395,6 @@ class AppServices {
       albums: albums,
       podcasts: podcasts,
       catalog: catalog,
-      subtitle: subtitle,
       discover: discover,
       discoverCache: discoverCache,
       progress: progress,
@@ -418,7 +403,7 @@ class AppServices {
       shelf: shelf,
       settings: settings,
       offline: offline,
-      account: account,
+      webdav: webdav,
       backup: backup,
       readerBooks: readerBooks,
       readerActivity: readerActivity,
@@ -440,11 +425,8 @@ class AppServices {
     client.warmupIfNeeded().catchError((Object e) {
       _log('warmup error: $e');
     });
-    // 静默校准 nav（Q9b）：刷新绑定/大会员态（失败保持缓存现状），
-    // 成功后经 notifyListeners → syncEntitlement 收口档位钳制。
-    account.refreshProfile().catchError((Object e) {
-      _log('refresh profile error: $e');
-    });
+    // WebDAV 自动拉取（默认关，用户开了才跑；失败静默）
+    webdav.autoSyncOnStart();
     // 同时装载上次的收听会话（**不自动发声**），让 MiniPlayer 一进来就有内容
     player.restoreLastSession().catchError((Object e) {
       _log('restore session error: $e');

@@ -60,3 +60,6 @@ pubspec.yaml
 deploy/trae/public/
 
 deploy/trae/public.zip
+
+# 本地打包产物（APK / Web zip，不入库）
+/dist/

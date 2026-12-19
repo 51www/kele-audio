@@ -108,10 +108,9 @@ class OfflineCacheService extends ChangeNotifier {
     return kind == NetworkKind.wifi || kind == NetworkKind.ethernet;
   }
 
-  /// 下载档位 = 默认音质**封顶 192K**（Q5b：Hi-Res 不整本下载，流量/体积失控）。
+  /// 下载档位 = 当前默认音质（只剩匿名可用档 64K / 132K）。
   AudioQuality get _downloadQuality {
-    final q = qualityProvider?.call() ?? AudioQuality.q132k;
-    return q.index > AudioQuality.q192k.index ? AudioQuality.q192k : q;
+    return qualityProvider?.call() ?? AudioQuality.q132k;
   }
 
   /// 「仅播放已缓存」开关（PRD §5.6.3，持久化）。

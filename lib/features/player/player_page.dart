@@ -10,19 +10,17 @@ import 'package:provider/provider.dart';
 import '../../app/layout.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/glass_panel.dart';
-import '../../core/api/subtitle_source.dart';
 import '../../core/domain/album.dart';
 import '../../core/domain/playback.dart';
 import '../../core/services/offline/offline_cache_service.dart';
 import '../../core/services/player/player_service.dart';
 import '../../core/services/shelf_controller.dart';
-import 'transcript_body.dart';
 
 /// 播放页（PRD §5.4）—— M2：真实播放控制。
 ///
-/// 布局（拇指区重构）：上区「封面（默认）⇄ 文稿」二态切换（弹性高度，
-/// 短屏自动压缩封面）；页面下部拇指区自上而下为——功能图标带
-/// （收藏/定时/文稿/缓存/更多，无背景图标-only，语义进 tooltip，
+/// 布局（拇指区重构）：上区封面（弹性高度，短屏自动压缩）；
+/// 页面下部拇指区自上而下为——功能图标带
+/// （收藏/定时/倍速/缓存/更多，无背景图标-only，语义进 tooltip，
 /// 非默认状态用主色 + 状态点提示）→ 进度条 → 传输控件
 /// （面板内左右对称：左侧播放模式、右侧章节目录，中间三颗传输键）。
 /// 状态一律来自 [PlayerService]（唯一事实源）。
@@ -35,19 +33,14 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  /// 上区视图开关：false=封面，true=文稿
-  bool _showTranscript = false;
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final player = context.watch<PlayerService>();
     final album = player.album;
 
-    // 播客（苹果源）没有可拉取的文稿，也没有离线缓存：
-    // 上区强制封面，底部工具栏里「文稿 / 缓存」两个入口整体不渲染。
+    // 播客（苹果源）没有离线缓存：底部工具栏的「缓存」入口整体不渲染。
     final isPodcast = album?.source == ContentSource.apple;
-    final showTranscript = _showTranscript && !isPodcast;
 
     return Scaffold(
       body: Stack(
@@ -56,7 +49,7 @@ class _PlayerPageState extends State<PlayerPage> {
           // 液态玻璃的底：封面大幅模糊 + 主题色薄纱，玻璃才有东西可折射
           _LiquidBackdrop(
             coverUrl: album?.coverUrl,
-            showArtwork: player.hasSession && !showTranscript,
+            showArtwork: player.hasSession,
           ),
           // 宽屏下把播放器主体收窄居中，避免进度条/工具栏被拉成通栏。
           Padding(
@@ -81,11 +74,9 @@ class _PlayerPageState extends State<PlayerPage> {
                             if (player.hasSleepTimer || player.stopAtChapterEnd)
                               _SleepCountdown(player: player),
 
-                            // ── 上区：封面（默认）⇄ 文稿 ──────────────────
+                            // ── 上区：封面 ────────────────────────────────
                             Expanded(
-                              child: showTranscript
-                                  ? _TranscriptView(player: player)
-                                  : _TrackPane(player: player, album: album),
+                              child: _TrackPane(player: player, album: album),
                             ),
 
                             // ── 进度 + 传输：一块玻璃面板（进度上、控制下） ──
@@ -125,10 +116,6 @@ class _PlayerPageState extends State<PlayerPage> {
                                 player: player,
                                 album: album,
                                 isPodcast: isPodcast,
-                                showTranscript: showTranscript,
-                                onToggleTranscript: () => setState(
-                                  () => _showTranscript = !_showTranscript,
-                                ),
                               ),
                             ),
                           ],
@@ -1178,148 +1165,6 @@ class _ChapterSheetState extends State<_ChapterSheet> {
   }
 }
 
-/// 上区文稿视图：顶端固定「专辑 + 章节」标题，下方整段滚动展示本章文稿。
-///
-/// **跟随播放进度高亮**：当前句高亮 + 自动滚动跟随，逻辑见
-/// [TranscriptBody]（`transcript_body.dart`）；仍保持仅浏览的 PRD 收口：
-/// 点击句子不 seek。
-/// 数据源 [SubtitleSource]（按 `bvid:cid` 内存缓存）；加载中转圈，
-/// 无字幕 / 拉取失败统一显示「本章暂无文稿」空态，不影响播放主链路。
-class _TranscriptView extends StatefulWidget {
-  const _TranscriptView({required this.player});
-
-  final PlayerService player;
-
-  @override
-  State<_TranscriptView> createState() => _TranscriptViewState();
-}
-
-class _TranscriptViewState extends State<_TranscriptView> {
-  /// null = 加载中；空列表 = 本章无文稿
-  List<SubtitleCue>? _cues;
-
-  /// 已完成加载的章节键（`bvid:cid`），用于切章重载与丢弃过期响应
-  String? _loadedKey;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant _TranscriptView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // 切章后重新拉取（同章命中内存缓存，直接返回）
-    if (_chapterKey != _loadedKey) _load();
-  }
-
-  String? get _chapterKey {
-    final c = widget.player.currentChapter;
-    if (c == null || c.bvid.isEmpty || c.cid <= 0) return null;
-    return '${c.bvid}:${c.cid}';
-  }
-
-  Future<void> _load() async {
-    final chapter = widget.player.currentChapter;
-    final key = _chapterKey;
-    _loadedKey = key;
-    if (chapter == null || key == null) {
-      setState(() => _cues = const []);
-      return;
-    }
-    setState(() => _cues = null);
-    try {
-      final cues = await context.read<SubtitleSource>().fetch(
-        bvid: chapter.bvid,
-        cid: chapter.cid,
-      );
-      // 已切章 / 页面已销毁：丢弃过期响应
-      if (!mounted || _chapterKey != key) return;
-      setState(() => _cues = cues);
-    } catch (_) {
-      if (!mounted || _chapterKey != key) return;
-      setState(() => _cues = const []);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final album = widget.player.album;
-    final chapter = widget.player.currentChapter;
-
-    return Column(
-      children: [
-        // ── 顶端固定标题（不随文稿滚动） ──
-        Padding(
-          padding: EdgeInsets.only(top: tokens.spaceXs, bottom: tokens.spaceSm),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                album?.title ?? '未选择内容',
-                style: tokens.titleStyle,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                chapter?.title ?? '准备播放',
-                style: tokens.captionStyle,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-        // ── 文稿正文（可滚动） ──
-        Expanded(child: _buildBody(tokens, Theme.of(context).colorScheme)),
-      ],
-    );
-  }
-
-  Widget _buildBody(AppTokens tokens, ColorScheme scheme) {
-    final cues = _cues;
-    if (cues == null) {
-      return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
-      );
-    }
-    if (cues.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.menu_book_rounded,
-              size: 40,
-              color: scheme.onSurfaceVariant,
-            ),
-            SizedBox(height: tokens.spaceSm),
-            Text('本章暂无文稿', style: tokens.bodyStyle),
-            const SizedBox(height: 4),
-            Text('该章节没有可用的字幕内容', style: tokens.captionStyle),
-          ],
-        ),
-      );
-    }
-    // 跟随播放进度高亮 + 自动滚动（key 含章节：切章时走全新 State，
-    // 高亮/滚动/测高缓存一并重建）
-    return TranscriptBody(
-      key: ValueKey(_loadedKey),
-      cues: cues,
-      positionTick: widget.player.positionTick,
-    );
-  }
-}
-
 /// 播放页封面。
 ///
 /// 视觉语言（沿用当前主题配色，仅移植提示词的光影/质感/构图/氛围）：
@@ -1628,24 +1473,20 @@ class _ModeButton extends StatelessWidget {
 }
 
 /// 底部工具栏：一块雾面玻璃浮层，图标在上、小字在下（收藏 / 定时 /
-/// 倍速 / 文稿 / 缓存 / 更多）。
+/// 倍速 / 缓存 / 更多）。
 ///
-/// 播客没有文稿与离线缓存，两个入口整体不渲染，其余按剩余宽度均分。
-/// 非默认状态（已收藏 / 定时中 / 非 1 倍速 / 文稿视图 / 已缓存）图标着主色。
+/// 播客没有离线缓存，入口整体不渲染，其余按剩余宽度均分。
+/// 非默认状态（已收藏 / 定时中 / 非 1 倍速 / 已缓存）图标着主色。
 class _ActionDock extends StatelessWidget {
   const _ActionDock({
     required this.player,
     required this.album,
     required this.isPodcast,
-    required this.showTranscript,
-    required this.onToggleTranscript,
   });
 
   final PlayerService player;
   final Album? album;
   final bool isPodcast;
-  final bool showTranscript;
-  final VoidCallback onToggleTranscript;
 
   @override
   Widget build(BuildContext context) {
@@ -1698,13 +1539,6 @@ class _ActionDock extends StatelessWidget {
             active: (player.rate - 1.0).abs() > 0.001,
             onTap: () => _PlayerPageState._showSpeedSheet(context, player),
           ),
-          if (!isPodcast)
-            _DockButton(
-              icon: Icons.menu_book_rounded,
-              label: showTranscript ? '封面' : '文稿',
-              active: showTranscript,
-              onTap: onToggleTranscript,
-            ),
           if (!isPodcast)
             _DockButton(
               icon: cached

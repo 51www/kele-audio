@@ -513,7 +513,7 @@ void main() {
     await h.dispose();
   });
 
-  test('P-08 倍速与播放模式持久化；音质改为跟随账号权限的策略值', () async {
+  test('P-08 倍速与播放模式持久化；音质默认 132K', () async {
     final h = makeHarness();
     final p = await h.start();
     final chapters = makeChapters();
@@ -521,7 +521,7 @@ void main() {
     // 先播起来（引擎懒加载：播放时才创建）
     await p.playAlbum(makeAlbum(), chapters: chapters);
     await p.setRate(1.5);
-    await p.setQuality(AudioQuality.q192k);
+    await p.setQuality(AudioQuality.q132k);
     await p.setMode(PlayMode.loopAll);
     expect(h.engine.rate, 1.5); // 引擎同步生效
     await h.dispose();
@@ -811,69 +811,35 @@ void main() {
     await h.dispose();
   });
 
-  test('Q3 权限回退：解绑 → 192K/Hi-Res 自动回落 132K（所选即可播）', () async {
-    final h = makeHarness();
-    final p = await h.start();
-
-    await p.setEntitlement(bound: true, isVip: true);
-    await p.setQuality(AudioQuality.qHiRes);
-    expect(p.quality, AudioQuality.qHiRes);
-
-    await p.setEntitlement(bound: false, isVip: false);
-    expect(p.quality, AudioQuality.q132k, reason: '解绑回落 132K');
-    expect(p.prefs.quality, AudioQuality.q132k, reason: '回落结果持久化');
-    await h.dispose();
-  });
-
-  test('Q3 权限回退：大会员过期 → Hi-Res 回落 192K，192K 不受影响', () async {
-    final h = makeHarness();
-    final p = await h.start();
-
-    await p.setEntitlement(bound: true, isVip: true);
-    await p.setQuality(AudioQuality.qHiRes);
-    await p.setEntitlement(bound: true, isVip: false);
-    expect(p.quality, AudioQuality.q192k, reason: '会员过期回落 192K');
-
-    // 已在 192K：会员过期不改变（绑定仍在）
-    await p.setEntitlement(bound: true, isVip: true);
-    await p.setQuality(AudioQuality.q192k);
-    await p.setEntitlement(bound: true, isVip: false);
-    expect(p.quality, AudioQuality.q192k);
-    await h.dispose();
-  });
-
-  test('音质自动跟随权限：绑定升 192K，大会员升 Hi-Res', () async {
+  test('音质默认取匿名可用最高档 132K（登录下线后不再随账号变化）', () async {
     final h = makeHarness();
     final p = await h.start();
 
     expect(p.quality, AudioQuality.q132k, reason: '匿名最高 132K');
-    await p.setEntitlement(bound: true, isVip: false);
-    expect(p.quality, AudioQuality.q192k, reason: '绑定后自动 192K');
-    await p.setEntitlement(bound: true, isVip: true);
-    expect(p.quality, AudioQuality.qHiRes, reason: '大会员自动 Hi-Res');
+    // 老存档里写过 192K / Hi-Res 的设备，启动后同样回落 132K
+    await p.prefs.saveQuality(AudioQuality.q132k);
+    p.reloadPrefs();
+    expect(p.quality, AudioQuality.q132k);
     await h.dispose();
   });
 
-  test('Q3 回落走 setQuality 语义：正在播时重取址续播不归零', () async {
+  test('音质切换仍可续播：从 132K 切到 64K 重取址不归零', () async {
     final h = makeHarness();
     final p = await h.start();
     final chapters = makeChapters();
 
-    await p.setEntitlement(bound: true, isVip: true);
     await p.playAlbum(makeAlbum(), chapters: chapters);
     h.engine.durationC.add(const Duration(seconds: 100));
     h.engine.positionC.add(const Duration(seconds: 21));
     await settle();
-    await p.setQuality(AudioQuality.qHiRes);
-    await settle();
 
     final opensBefore = h.engine.opens.length;
-    await p.setEntitlement(bound: false, isVip: false);
+    await p.setQuality(AudioQuality.q64k);
     await settle(5);
 
-    expect(p.quality, AudioQuality.q132k);
+    expect(p.quality, AudioQuality.q64k);
     expect(h.engine.opens.length, greaterThan(opensBefore),
-        reason: '回落后重取址开流');
+        reason: '切档重取址开流');
     expect(h.engine.opens.last.startAt, const Duration(seconds: 21),
         reason: '从原位置续播');
     expect(p.playing, isTrue);

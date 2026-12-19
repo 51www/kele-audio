@@ -1,0 +1,387 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../../api/key_value_store.dart';
+import '../../api/webdav_client.dart';
+import '../backup/backup_service.dart';
+import '../reader/book_file_store.dart';
+import '../reader/book_store.dart';
+
+/// 一次同步的结果（页面 SnackBar 展示）。
+class WebdavSyncResult {
+  const WebdavSyncResult.ok(this.message) : ok = true;
+
+  const WebdavSyncResult.fail(this.message) : ok = false;
+
+  final bool ok;
+  final String message;
+}
+
+/// 云端清单（`manifest.json`）：判断「哪边更新」与「哪本书要不要传」。
+class WebdavManifest {
+  const WebdavManifest({
+    required this.updatedAt,
+    this.appVersion = '',
+    this.books = const [],
+  });
+
+  final DateTime updatedAt;
+  final String appVersion;
+  final List<WebdavBookRef> books;
+
+  static WebdavManifest? fromJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final m = jsonDecode(raw);
+      if (m is! Map) return null;
+      final at = DateTime.tryParse('${m['updatedAt'] ?? ''}');
+      if (at == null) return null;
+      return WebdavManifest(
+        updatedAt: at,
+        appVersion: '${m['appVersion'] ?? ''}',
+        books: [
+          for (final e in (m['books'] as List? ?? const []))
+            if (e is Map)
+              WebdavBookRef(
+                id: '${e['id'] ?? ''}',
+                fileName: '${e['fileName'] ?? 'book.epub'}',
+                size: int.tryParse('${e['size'] ?? 0}') ?? 0,
+              ),
+        ],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String toJson() => jsonEncode({
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+        'appVersion': appVersion,
+        'books': [
+          for (final b in books)
+            {'id': b.id, 'fileName': b.fileName, 'size': b.size},
+        ],
+      });
+}
+
+class WebdavBookRef {
+  const WebdavBookRef({
+    required this.id,
+    required this.fileName,
+    required this.size,
+  });
+
+  final String id;
+  final String fileName;
+  final int size;
+}
+
+/// WebDAV 同步（用户自有网盘，不经我们的服务端）。
+///
+/// 设计口径：
+/// - **同步集 = 备份白名单全量 + 本地书文件**：设置、书架、收听/阅读进度、
+///   统计、划线、书库索引走一份 `snapshot.json`（复用 [BackupService] 的
+///   打包与 fail-safe 导入），书籍 EPUB/PDF 按 `books/{id}/{fileName}`
+///   增量传输；
+/// - **按更新时间覆盖**：`manifest.updatedAt` 与本地 `lastSyncAt` 比较，
+///   云端更新则「下载覆盖」，否则「上传覆盖」；不做逐项合并；
+/// - **凭据只存本机 KV**，不解绑删除云端文件；
+/// - Web 端浏览器直连受 CORS 限制，入口只在 IO 平台出现。
+class WebdavSyncService extends ChangeNotifier {
+  WebdavSyncService({
+    required this.kv,
+    required this.backup,
+    required this.readerBooks,
+    CloudStore Function(String url, String username, String password)?
+        clientFactory,
+    this.appVersionProvider,
+    this.afterSync,
+  }) : _clientFactory = clientFactory ?? _defaultFactory;
+
+  static const String keyUrl = 'webdav_url';
+  static const String keyUsername = 'webdav_username';
+  static const String keyPassword = 'webdav_password';
+  static const String keyDir = 'webdav_dir';
+  static const String keyAuto = 'webdav_auto';
+  static const String keyLastSync = 'webdav_last_sync';
+  static const String defaultDir = 'kele-audio';
+
+  static const String snapshotFile = 'snapshot.json';
+  static const String manifestFile = 'manifest.json';
+
+  final KeyValueStore kv;
+  final BackupService backup;
+  final ReaderBookStore readerBooks;
+  final CloudStore Function(String url, String username, String password)
+      _clientFactory;
+  final Future<String> Function()? appVersionProvider;
+
+  /// 同步落库后的刷新钩子（重载主题/书架/播放参数/本地书等内存缓存）。
+  final Future<void> Function()? afterSync;
+
+  bool _busy = false;
+
+  bool get busy => _busy;
+
+  String? get serverUrl {
+    final v = (kv.getString(keyUrl) ?? '').trim();
+    return v.isEmpty ? null : v;
+  }
+
+  String get username => kv.getString(keyUsername) ?? '';
+
+  String get dir {
+    final v = (kv.getString(keyDir) ?? '').trim();
+    return v.isEmpty ? defaultDir : v;
+  }
+
+  bool get bound => serverUrl != null;
+
+  /// 启动时自动拉取（默认关，避免每次冷启动都发请求）。
+  bool get autoSync => kv.getString(keyAuto) == '1';
+
+  DateTime? get lastSyncAt =>
+      DateTime.tryParse(kv.getString(keyLastSync) ?? '')?.toLocal();
+
+  static CloudStore _defaultFactory(
+    String url,
+    String username,
+    String password,
+  ) =>
+      WebdavClient(baseUrl: url, username: username, password: password);
+
+  CloudStore _store(String url, String username, String password) =>
+      _clientFactory(url.trim(), username, password);
+
+  (String, String, String)? _creds() {
+    final url = serverUrl;
+    if (url == null) return null;
+    return (url, username, kv.getString(keyPassword) ?? '');
+  }
+
+  // ---------------------------------------------------------------- 绑定
+
+  Future<WebdavSyncResult> testConnection({
+    required String url,
+    required String username,
+    required String password,
+  }) async {
+    try {
+      await _store(url, username, password).testConnection();
+      return const WebdavSyncResult.ok('连接成功');
+    } on WebdavException catch (e) {
+      return WebdavSyncResult.fail(e.message);
+    } catch (e) {
+      return WebdavSyncResult.fail('连接失败：$e');
+    }
+  }
+
+  Future<WebdavSyncResult> bind({
+    required String url,
+    required String username,
+    required String password,
+    String? dir,
+  }) async {
+    final u = url.trim();
+    if (u.isEmpty || username.trim().isEmpty) {
+      return const WebdavSyncResult.fail('请填写服务器地址与用户名');
+    }
+    await kv.setString(keyUrl, u);
+    await kv.setString(keyUsername, username.trim());
+    await kv.setString(keyPassword, password);
+    final d = (dir ?? '').trim();
+    if (d.isEmpty) {
+      await kv.remove(keyDir);
+    } else {
+      await kv.setString(keyDir, d);
+    }
+    notifyListeners();
+    return const WebdavSyncResult.ok('已保存，点「立即同步」开始');
+  }
+
+  /// 解绑只清本地凭据，云端文件保留。
+  Future<WebdavSyncResult> unbind() async {
+    for (final k in const [keyUrl, keyUsername, keyPassword, keyDir]) {
+      await kv.remove(k);
+    }
+    notifyListeners();
+    return const WebdavSyncResult.ok('已解绑，云端备份文件保留');
+  }
+
+  Future<void> setAutoSync(bool v) async {
+    await kv.setString(keyAuto, v ? '1' : '0');
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- 同步
+
+  /// 一键同步：云端比我新 → 下载覆盖；否则上传覆盖。
+  Future<WebdavSyncResult> syncNow() async {
+    final creds = _creds();
+    if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
+    return _guard(() async {
+      final store = _store(creds.$1, creds.$2, creds.$3);
+      await store.ensureDir(dir);
+      final remote = WebdavManifest.fromJson(
+        await store.getFile('$dir/$manifestFile'),
+      );
+      final since = lastSyncAt;
+      final remoteNewer = remote != null &&
+          (since == null || remote.updatedAt.isAfter(since.toUtc()));
+      if (remoteNewer) return _download(store, remote);
+      return _upload(store);
+    });
+  }
+
+  /// 只上传（本机 → 云端）。
+  Future<WebdavSyncResult> upload() async {
+    final creds = _creds();
+    if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
+    return _guard(() async {
+      final store = _store(creds.$1, creds.$2, creds.$3);
+      await store.ensureDir(dir);
+      return _upload(store);
+    });
+  }
+
+  /// 只下载（云端 → 本机，覆盖本机数据）。
+  Future<WebdavSyncResult> download() async {
+    final creds = _creds();
+    if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
+    return _guard(() async {
+      final store = _store(creds.$1, creds.$2, creds.$3);
+      final remote = WebdavManifest.fromJson(
+        await store.getFile('$dir/$manifestFile'),
+      );
+      if (remote == null) {
+        return const WebdavSyncResult.fail('云端还没有数据，先「上传」一次');
+      }
+      return _download(store, remote);
+    });
+  }
+
+  /// 冷启动自动拉取（[autoSync] 打开时由 DI 调用，失败静默）。
+  Future<void> autoSyncOnStart() async {
+    if (!autoSync || !bound || _busy) return;
+    final res = await download();
+    if (!res.ok) debugPrint('[webdav] 自动同步失败：${res.message}');
+  }
+
+  // ---------------------------------------------------------------- 内部
+
+  Future<WebdavSyncResult> _upload(CloudStore store) async {
+    await store.ensureDir('$dir/books');
+    await backup.db.ensureCreated();
+
+    // 1) 快照：直接复用备份打包（白名单全量，未加密）
+    final snapshot = await backup.buildBackup();
+    await store.putBytes('$dir/$snapshotFile', snapshot);
+
+    // 2) 书籍文件：只传云端没有或大小不同的
+    final remote = WebdavManifest.fromJson(
+      await store.getFile('$dir/$manifestFile'),
+    );
+    final remoteSizes = {
+      for (final b in remote?.books ?? const <WebdavBookRef>[])
+        b.id: b.size,
+    };
+    final refs = <WebdavBookRef>[];
+    var uploaded = 0;
+    for (final book in readerBooks.books) {
+      final bytes = await readReaderBookFile(book.id, book.fileName);
+      if (bytes == null) continue; // 文件缺失（还原后未下载）不阻塞同步
+      refs.add(WebdavBookRef(
+        id: book.id,
+        fileName: book.fileName,
+        size: bytes.length,
+      ));
+      if (remoteSizes[book.id] == bytes.length) continue;
+      await store.ensureDir('$dir/books/${book.id}');
+      await store.putBytes(
+        '$dir/books/${book.id}/${book.fileName}',
+        bytes,
+        contentType: book.fileName.toLowerCase().endsWith('.pdf')
+            ? 'application/pdf'
+            : 'application/epub+zip',
+      );
+      uploaded++;
+    }
+
+    // 3) 清单最后写：清单存在即代表这次上传完整
+    final now = DateTime.now().toUtc();
+    final version = await appVersionProvider?.call() ?? '';
+    await store.putFile(
+      '$dir/$manifestFile',
+      WebdavManifest(
+        updatedAt: now,
+        appVersion: version,
+        books: refs,
+      ).toJson(),
+    );
+    await kv.setString(keyLastSync, now.toIso8601String());
+    notifyListeners();
+    return WebdavSyncResult.ok(
+      '已上传：快照 1 份${uploaded > 0 ? '、书籍 $uploaded 本' : ''}',
+    );
+  }
+
+  Future<WebdavSyncResult> _download(
+    CloudStore store,
+    WebdavManifest remote,
+  ) async {
+    final raw = await store.getBytes('$dir/$snapshotFile');
+    if (raw == null) {
+      return const WebdavSyncResult.fail('云端缺少快照文件，请重新上传一次');
+    }
+    try {
+      final staged = await backup.parseImport(raw);
+      await backup.applyImport(staged);
+    } on BackupFailure catch (e) {
+      return WebdavSyncResult.fail('云端快照无法导入：${e.message}');
+    }
+
+    // 书籍文件：本地没有的才下载（元数据已由快照带入）
+    var fetched = 0;
+    for (final ref in remote.books) {
+      if (ref.id.isEmpty) continue;
+      final exists = await readerBookFileExists(ref.id, ref.fileName);
+      if (exists) continue;
+      await store.ensureDir('$dir/books/${ref.id}');
+      final bytes = await store.getBytes('$dir/books/${ref.id}/${ref.fileName}');
+      if (bytes == null) continue;
+      await saveReaderBookFile(ref.id, bytes, fileName: ref.fileName);
+      fetched++;
+    }
+
+    await kv.setString(
+      keyLastSync,
+      remote.updatedAt.toUtc().toIso8601String(),
+    );
+    await afterSync?.call();
+    notifyListeners();
+    return WebdavSyncResult.ok(
+      '已同步云端数据${fetched > 0 ? '，补下书籍 $fetched 本' : ''}',
+    );
+  }
+
+  Future<WebdavSyncResult> _guard(
+    Future<WebdavSyncResult> Function() body,
+  ) async {
+    if (_busy) return const WebdavSyncResult.fail('正在同步，请稍候');
+    _busy = true;
+    notifyListeners();
+    try {
+      return await body();
+    } on WebdavException catch (e) {
+      return WebdavSyncResult.fail(e.message);
+    } on BackupFailure catch (e) {
+      return WebdavSyncResult.fail(e.message);
+    } catch (e) {
+      return WebdavSyncResult.fail('同步失败：$e');
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+}

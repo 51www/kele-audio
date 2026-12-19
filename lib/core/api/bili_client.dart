@@ -96,7 +96,7 @@ class BiliClient {
 
   // ---------------------------------------------------------------- 初始化
 
-  /// 本地初始化（启动关键路径，零网络）：建 Dio、恢复 Cookie / WBI 缓存。
+  /// 本地初始化（启动关键路径，零网络）：建 Dio、恢复设备指纹 Cookie / WBI 缓存。
   Future<void> initLocal() async {
     _dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 12),
@@ -128,36 +128,6 @@ class BiliClient {
 
   Future<void> _ensureReady() async {
     if (!_ready) await initLocal();
-  }
-
-  /// 从 KV 重灌运行中会话（数据备份还原后调用）：Cookie / WBI 缓存以
-  /// 本地持久化为准整体刷新（解绑还原出的旧登录态也会被正确清掉）。
-  Future<void> reloadSessionFromKv() async {
-    await _ensureReady();
-    jar.clear();
-    _imgUrl = null;
-    _subUrl = null;
-    _wbiFetchedAt = 0;
-    final cookie = kv.getString(prefCookie);
-    if (cookie != null && cookie.isNotEmpty) {
-      final map = <String, String>{};
-      for (final seg in cookie.split(';')) {
-        final eq = seg.indexOf('=');
-        if (eq > 0) {
-          map[seg.substring(0, eq).trim()] = seg.substring(eq + 1).trim();
-        }
-      }
-      jar.mergeFromMap(map);
-    }
-    final wbi = kv.getString(prefWbi);
-    if (wbi != null) {
-      final parts = wbi.split('|');
-      if (parts.length == 3) {
-        _imgUrl = parts[0];
-        _subUrl = parts[1];
-        _wbiFetchedAt = int.tryParse(parts[2]) ?? 0;
-      }
-    }
   }
 
   /// 网络预热（进主界面后后台执行，绝不阻塞启动）：种 buvid → 激活 → 刷 WBI key。
