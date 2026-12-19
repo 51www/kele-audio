@@ -39,17 +39,27 @@ class PlayUrlResult {
     this.tracks = const [],
     this.flac,
     this.dolby,
+    this.fallbackUrls = const [],
     this.timelengthMs = 0,
   });
 
   final List<AudioTrack> tracks;
   final AudioTrack? flac;
   final AudioTrack? dolby;
+
+  /// 非 DASH 回落：接口只给 `durl`（FLV / MP4 整段）时的地址列表。
+  ///
+  /// 触发场景：匿名请求被判成海外 / 异地出口（如部分云主机），B 站不下发
+  /// `dash`，只回 `durl`。此时没有独立音轨可挑档，直接整段播放——浏览器
+  /// 与 media_kit 都能解 MP4/FV，只是流量比 DASH 音轨大。
+  final List<String> fallbackUrls;
+
   final int timelengthMs;
 
   bool get hasPlayableUrl =>
       (flac?.playable ?? false) ||
       (dolby?.playable ?? false) ||
+      fallbackUrls.isNotEmpty ||
       tracks.any((t) => t.playable);
 }
 
@@ -135,9 +145,14 @@ class PlayUrlService {
   /// 清空全部内存地址（P-05 调试入口 / 退出登录）
   void invalidateAll() => _cache.clear();
 
-  /// 实际取址：风控与「无音轨」都重试，最多 3 次（abts 同款退避 1800ms×n）
+  /// 实际取址：风控与「无音轨」都重试，最多 3 次（abts 同款退避 1800ms×n）。
+  ///
+  /// 第 1 次按 DASH 取独立音轨（最省流量）；拿不到时第 2 次换成
+  /// `fnval=1` 的旧协议，取 MP4 整段地址——匿名 + 数据中心出口被风控时
+  /// （B 站只回 `durl` / `v_voucher`，不下发 `dash`），这是唯一还能出声的路。
   Future<PlayUrlResult> _fetch(String bvid, int cid) async {
     BiliApiException? last;
+    var durlMode = false;
     for (var attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) {
         await Future<void>.delayed(Duration(milliseconds: 1800 * attempt));
@@ -145,34 +160,62 @@ class PlayUrlService {
       try {
         final res = await client.get(
           config.url(playUrlPath),
-          query: {
-            'bvid': bvid,
-            'cid': cid,
-            'qn': 30280, // 192K 音轨 id：匿名请求下的请求参数上限（实际档位由 dash.audio 挑）
-            'fnval': 16, // DASH（PRD M2 任务 2；M0 冒烟已验证）
-            'fnver': 0,
-            'fourk': 1,
-          },
+          query: durlMode
+              // 旧协议：durl 整段，qn=16（360P）体积最小，浏览器可直接解 MP4
+              ? {
+                  'bvid': bvid,
+                  'cid': cid,
+                  'qn': 16,
+                  'fnval': 1,
+                  'fnver': 0,
+                  'fourk': 0,
+                }
+              : {
+                  'bvid': bvid,
+                  'cid': cid,
+                  // 192K 音轨 id：匿名请求下的请求参数上限（实际档位由 dash.audio 挑）
+                  'qn': 30280,
+                  'fnval': 16, // DASH（PRD M2 任务 2；M0 冒烟已验证）
+                  'fnver': 0,
+                  'fourk': 1,
+                },
           useWbi: true,
           headers: {'Referer': '${config.homeBase}/video/$bvid'},
         );
         final data = res.data is Map ? res.data['data'] : null;
         if (data is! Map) throw BiliApiException(-1, 'playurl 响应缺少 data');
         final parsed = _parse(Map<String, dynamic>.from(data));
-        if (parsed.hasPlayableUrl) return parsed;
-        last = BiliApiException(-1, '未返回可用音频地址');
+        if (parsed.hasPlayableUrl) {
+          if (durlMode) _log('[playurl] $bvid/$cid 已回落 durl 整段');
+          return parsed;
+        }
+        last = BiliApiException(
+          -1,
+          data['v_voucher'] != null
+              ? 'B 站要求验证（v_voucher）：当前网络出口可能被风控'
+              : '未返回可用音频地址',
+        );
+        durlMode = true;
       } on BiliApiException catch (e) {
         last = e;
         // 只有风控类值得重试：404/410 之类重试同样会失败
-        if (e.code != -412 && e.code != -352 && e.code != -509) rethrow;
+        if (e.code != -412 && e.code != -352 && e.code != -509) {
+          if (attempt >= 1) rethrow;
+          durlMode = true;
+          continue;
+        }
       }
     }
     throw last ?? BiliApiException(-1, '获取音频地址失败');
   }
 
+  /// 解析入口（单测用）：DASH 优先，缺 `dash` 时回落 `durl`。
+  @visibleForTesting
+  static PlayUrlResult parsePlayUrl(Map<String, dynamic> data) => _parse(data);
+
   static PlayUrlResult _parse(Map<String, dynamic> data) {
     final dash = data['dash'];
-    if (dash is! Map) return const PlayUrlResult();
+    if (dash is! Map) return _parseDurl(data);
 
     AudioTrack? parseTrack(Object? raw) {
       if (raw is! Map) return null;
@@ -212,8 +255,38 @@ class PlayUrlService {
       tracks: tracks,
       flac: (flac?.playable ?? false) ? flac : null,
       dolby: (dolby?.playable ?? false) ? dolby : null,
+      fallbackUrls: _durlUrls(data),
       timelengthMs: int.tryParse('${data['timelength'] ?? 0}') ?? 0,
     );
+  }
+
+  /// durl 回落解析（无 `dash` 时整段可用）：`data.durl[] = {url, backup_url[]}`。
+  static PlayUrlResult _parseDurl(Map<String, dynamic> data) => PlayUrlResult(
+        fallbackUrls: _durlUrls(data),
+        timelengthMs: int.tryParse('${data['timelength'] ?? 0}') ?? 0,
+      );
+
+  static List<String> _durlUrls(Map<String, dynamic> data) {
+    final list = data['durl'];
+    if (list is! List) return const [];
+    final urls = <String>[];
+    for (final e in list) {
+      if (e is! Map) continue;
+      final u = '${e['url'] ?? ''}';
+      if (u.isNotEmpty) urls.add(u);
+      for (final b in (e['backup_url'] as List? ?? const [])) {
+        if ('$b'.isNotEmpty) urls.add('$b');
+      }
+    }
+    // 浏览器解不了 FLV：MP4 排前面（libmpv 两者都能放，不丢 FLV 兜底）
+    final mp4 = urls.where((u) => !_looksFlv(u)).toList();
+    final flv = urls.where(_looksFlv).toList();
+    return [...mp4, ...flv];
+  }
+
+  static bool _looksFlv(String url) {
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    return path.endsWith('.flv');
   }
 
   /// 音质选择 + fallback 排序：
@@ -259,6 +332,10 @@ class PlayUrlService {
     }
     collect(result.flac);
     collect(result.dolby);
+    // 整段回落（durl）：没有独立音轨时才用，放最后
+    for (final u in result.fallbackUrls) {
+      if (u.isNotEmpty) seen.add(toHttps(u));
+    }
     return seen.toList();
   }
 

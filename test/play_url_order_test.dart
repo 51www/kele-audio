@@ -72,4 +72,67 @@ void main() {
       'https://cdn/192k.m4a', // http 转 https
     ]);
   });
+
+  test('durl 回落：无 dash 时整段地址可用（http 转 https）', () {
+    final parsed = PlayUrlService.parsePlayUrl({
+      'timelength': 122368,
+      'durl': [
+        {
+          'url': 'http://cdn/video.mp4?x=1',
+          'backup_url': ['https://bak/video.mp4?x=1'],
+        },
+      ],
+    });
+    expect(parsed.tracks, isEmpty);
+    expect(parsed.hasPlayableUrl, isTrue);
+    expect(parsed.timelengthMs, 122368);
+
+    final urls = makeService().orderUrls(parsed, AudioQuality.q132k);
+    expect(urls, ['https://cdn/video.mp4?x=1', 'https://bak/video.mp4?x=1']);
+  });
+
+  test('durl 回落只在没有音轨时补充，不挤占 DASH 音轨优先级', () {
+    final parsed = PlayUrlService.parsePlayUrl({
+      'dash': {
+        'audio': [
+          {'id': 30232, 'baseUrl': 'https://cdn/132k.m4a', 'bandwidth': 132000},
+        ],
+      },
+      'durl': [
+        {'url': 'https://cdn/video.mp4'},
+      ],
+    });
+    final urls = makeService().orderUrls(parsed, AudioQuality.q132k);
+    expect(urls, ['https://cdn/132k.m4a', 'https://cdn/video.mp4']);
+  });
+
+  test('dash 为空对象时同样走 durl 回落', () {
+    final parsed = PlayUrlService.parsePlayUrl({
+      'dash': <String, dynamic>{},
+      'durl': [
+        {'url': 'https://cdn/only.mp4'},
+      ],
+    });
+    expect(parsed.tracks, isEmpty);
+    expect(parsed.fallbackUrls, ['https://cdn/only.mp4']);
+    expect(parsed.hasPlayableUrl, isTrue);
+  });
+
+  test('durl 混合 FLV/MP4：MP4 排前面（浏览器解不了 FLV）', () {
+    final parsed = PlayUrlService.parsePlayUrl({
+      'durl': [
+        {'url': 'https://cdn/a.flv?sig=1'},
+        {'url': 'https://cdn/a.mp4?sig=1'},
+      ],
+    });
+    expect(parsed.fallbackUrls,
+        ['https://cdn/a.mp4?sig=1', 'https://cdn/a.flv?sig=1']);
+  });
+
+  test('v_voucher 响应视为不可用', () {
+    final parsed = PlayUrlService.parsePlayUrl({
+      'v_voucher': 'voucher-abc',
+    });
+    expect(parsed.hasPlayableUrl, isFalse);
+  });
 }
