@@ -13,7 +13,6 @@ import '../../app/di.dart';
 import '../../app/theme/app_tokens.dart';
 import '../../app/widgets/common.dart';
 import '../../app/widgets/local_cover_image.dart';
-import '../../app/widgets/recent_records.dart';
 import '../../core/api/album_catalog.dart';
 import '../../core/api/album_source.dart';
 import '../../core/api/podcast_source.dart';
@@ -29,22 +28,21 @@ import '../../core/services/reader/local_document_source.dart';
 import '../../core/services/reader/mobi_importer.dart';
 import '../../core/services/reader/pdf_quality.dart';
 import '../../core/services/reader/reader_import_service.dart';
-import '../../core/services/reader/reader_progress_store.dart';
-import '../../core/services/recent_records.dart';
 import '../../core/services/shelf_controller.dart';
 import '../discover/album_card.dart';
 import '../reader/web_import_sheet.dart';
 import 'shelf_folders.dart';
 import 'shelf_tab.dart';
-import 'shelf_updates.dart';
 
-/// Tab 2 书架（PRD §5.3，M4 接入；分栏已合并为单一网格）。
+/// 全部收藏（原书架，PRD §5.3，M4 接入；现为首页二级页，分栏已合并为单一网格）。
 ///
 /// 结构：
 /// - 三列等宽网格：本地书与收藏专辑一起展示，固定按「最近」排序
 ///   （排序菜单已下线，避免手动排序把最新在听的内容挤下去）；
 /// - 来源靠封面内角标区分（本地书显示格式，收藏专辑显示来源图标）；
-/// - 类型：右上角一颗图标循环切换 全部 / 播客 / 听书 / 看书；
+/// - 类型：顶部胶囊筛选 全部 / 播客 / 听书 / 看书（入口可带预设类型）；
+/// - 搜索：按标题过滤收藏、订阅与本地书；
+/// - 首页已承载「继续收听」与「订阅更新」，这里不再重复，只做收藏管理；
 /// - 文件夹：把一张封面拖到另一张上即可合并成文件夹（拖到文件夹上则是放入），
 ///   长按文件夹重命名、点开可看全部并解散；
 /// - 长按多选删除（含全选），本地书删除时同时清理本地文件；
@@ -142,12 +140,9 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
   /// 文件夹数据（KV 持久化，仅书架页使用，故不进全局 DI）
   late final ShelfFolderStore _folderStore;
 
-  /// 播客更新流（B 方案）：书架顶部「最近更新」的数据源。
+  /// 播客更新流：只用于封面新集角标（完整「订阅更新」已由首页承载）。
   /// 只服务这一页，随页面生命周期创建/销毁，不进全局 DI。
   late final ShelfPodcastUpdates _updates;
-
-  /// 「最近更新」是否展开（默认 3 条，超出折叠）。
-  bool _updatesExpanded = false;
 
   final ScrollController _scroll = ScrollController();
 
@@ -184,7 +179,7 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _backfillAlbumMeta());
     // 旧版本导入的本地 EPUB 没有封面：首帧后静默补一次（单本失败跳过）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _backfillLocalCovers());
-    // 播客更新检查：首帧后跑一轮（每档 6 小时一次，节流在服务里）。
+    // 播客更新检查：首帧后跑一轮（每档 6 小时一次，节流在服务里），刷新封面角标。
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncUpdates());
   }
 
@@ -192,7 +187,7 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// 跑一轮播客更新检查（书架首帧 / 回到前台 / 下拉刷新）。
+  /// 跑一轮播客更新检查（首帧 / 回到前台 / 下拉刷新），只为封面新集角标。
   Future<void> _syncUpdates({bool force = false}) async {
     await _updates.sync(force: force);
   }
@@ -200,7 +195,7 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      // 隔夜回来：书架上的「最近更新」应该是新的，而不是昨晚那一版。
+      // 隔夜回来：封面上的新集角标要按最新一版重算。
       unawaited(_syncUpdates());
     }
   }
@@ -276,38 +271,9 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     unawaited(player.playAlbum(album)); // 不指定章节 → 自动续播到最后听的章节
   }
 
-  /// 「最近更新」点一行：直接播这一集，并把它从清单里划掉。
-  ///
-  /// 不先进节目页：书架这一区的价值就是「一步听到最新一集」。
-  /// 章节对象按快照现场合成（不进 `chapter` 表，避免打乱节目页的索引），
-  /// 单集直链已在更新检查时写进 [PodcastSource] 的内存缓存，起播不用再等。
-  Future<void> _playUpdate(PodcastUpdateEntry entry) async {
-    final daos = context.read<Daos>();
-    final player = context.read<PlayerService>();
-    final chapter = Chapter(
-      id: entry.episode.episodeId,
-      albumId: entry.album.id,
-      // 序号只用于「第 N 集」文案；快照里拿不到全局序号，用现有集数兜底。
-      index: daos.chapters.countFor(entry.album.id),
-      title: entry.episode.title,
-      durationSec: entry.episode.durationSec,
-      cid: entry.episode.trackId,
-      releaseAt: entry.episode.releaseAt,
-    );
-    context.push('/player');
-    final ok = await player.playAlbum(
-      entry.album,
-      chapters: [chapter],
-      startIndex: 0,
-    );
-    // 起播成功才划掉；失败（取址被拦等）保留在清单里，避免「点过就丢了」。
-    if (ok) await _updates.markSeen(entry);
-  }
-
   /// 进节目页（看全部集数 / 收藏 / 描述）。
   ///
-  /// 回来后重算一次：详情页会推进角标水位，封面数字应该当场消失；
-  /// 「最近更新」清单只受播放和手动点掉影响，不受这次浏览干扰。
+  /// 回来后重算一次：详情页会推进角标水位，封面的新集数字应该当场消失。
   Future<void> _openShow(String albumId) async {
     await context.push('/album/$albumId');
     if (mounted) setState(() {});
@@ -568,7 +534,7 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
 
     if (albumIds.isNotEmpty) {
       await context.read<ShelfController>().removeAll(albumIds);
-      // 移出书架的节目不再需要「最近更新」快照。
+      // 移出书架的节目不再需要更新检查快照。
       for (final id in albumIds) {
         unawaited(_updates.forget(id));
       }
@@ -1177,20 +1143,6 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     final selectedCount = _selectedAlbums.length + _selectedBooks.length;
     final allSelected = visible.isNotEmpty && selectedCount == visible.length;
 
-    // 续读条：复用现有阅读 / 播放进度，取最近 1 条未读完的书或专辑。
-    final continueRecord = RecentRecordsService(
-      books: bookStore,
-      progress: context.read<ReaderProgressStore>(),
-      daos: context.read<Daos>(),
-      kv: context.read<AppServices>().kv,
-    ).latestUnfinished();
-
-    // 最近更新：只在「全部 / 播客」下出现（看书、听书时它只会碍事）。
-    final updateEntries =
-        _filter == _ShelfFilter.all || _filter == _ShelfFilter.podcast
-            ? _updates.entries()
-            : const <PodcastUpdateEntry>[];
-
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
@@ -1304,27 +1256,6 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
                 ),
               ),
             ],
-
-            // ── 续读条：最近一条未读完的书 / 专辑（最多 1 条）───────
-            if (!_selecting && continueRecord != null)
-              ContinueRecordBar(
-                record: continueRecord,
-                onTap: () => openRecentRecord(context, continueRecord),
-              ),
-
-            // ── 最近更新：订阅节目的新集（B 方案）──────────────────
-            if (!_selecting)
-              ShelfUpdatesSection(
-                entries: updateEntries,
-                total: updateEntries.length,
-                syncing: _updates.syncing,
-                expanded: _updatesExpanded,
-                onToggleExpand: () =>
-                    setState(() => _updatesExpanded = !_updatesExpanded),
-                onRefresh: () => _syncUpdates(force: true),
-                onPlay: _playUpdate,
-                onOpenShow: (entry) => _openShow(entry.albumId),
-              ),
 
           // ── 多选删除操作条 ───────────────────────────────────────
           if (_selecting)

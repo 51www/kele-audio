@@ -50,39 +50,53 @@ void main() {
     expect(find.text('还没有收藏或订阅内容'), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing); // 无播放内容 → 不显示播放条
 
-    // ── Tab 2 发现：大标题 + 搜索入口 + 显式形态胶囊 + 分类 chips ────
+    // ── Tab 2 发现：标题行形态分段控件 + 搜索入口 + 播客频道页签 ────
     await tester.tap(find.text('发现'));
     await tester.pumpAndSettle();
     await pumpThroughLoad(tester);
-    expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
-    expect(find.text('按类型找内容'), findsOneWidget);
 
-    // M3：分类 chips 来自内容配置（assets/api/content_config.json）
-    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '电台', '英语听力']) {
+    // 默认形态为播客：搜索占位、一级分段（播客 / 听书）与内置频道页签
+    expect(find.text('搜索播客节目、主播…'), findsOneWidget);
+    for (final label in ['播客', '听书']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    for (final label in [
+      '热门',
+      '商业财经',
+      '故事人文',
+      '犯罪纪实',
+      '喜剧',
+      '科技',
+      '健康与健身',
+      '新闻',
+      '英语学习',
+    ]) {
       expect(find.text(label), findsOneWidget);
     }
 
-    // 显式形态胶囊切换播客（听书 / 播客不再藏在搜索框右侧）
-    await tester.tap(find.text('播客'));
-    await tester.pump();
-    expect(find.text('搜索播客节目、主播…'), findsOneWidget);
-    expect(find.text('按节目类型找'), findsOneWidget);
-    expect(find.text('热门'), findsOneWidget);
-    await tester.tap(find.text('听书'));
-    await tester.pump();
-    expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
-    expect(find.text('按类型找内容'), findsOneWidget);
-
-    // flutter_test 环境 HTTP 被挡 → 发现页应展示错误态 + 重试（不白屏）
+    // flutter_test 环境 HTTP 被挡 → 默认「热门」频道显示错误态 + 重试（不白屏）
     expect(find.text('加载失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+
+    // 分段控件切到听书：搜索占位与分类页签切到内容配置
+    await tester.tap(find.text('听书'));
+    await tester.pump();
+    await pumpThroughLoad(tester);
+    expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
+
+    // M3：分类页签来自内容配置（assets/api/content_config.json）
+    for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '电台', '英语听力']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('加载失败'), findsOneWidget); // 当前可见的「推荐」feed
+    // 访问过的听书「推荐」与隐藏的播客「热门」都保活 → 2 个错误态
+    expect(find.text('加载失败', skipOffstage: false).evaluate().length, 2);
 
     // 分类切换：另一个 feed 独立加载（IndexedStack 保留访问过的分类）
     await tester.tap(find.text('相声曲艺'));
     await pumpThroughLoad(tester);
     expect(find.text('加载失败'), findsOneWidget); // 当前可见的分类
-    // 访问过的分类都保活（含隐藏的推荐 feed）。播客「热门」在上面的切换
-    // 测试里已经挂载过，此时榜单接口同样失败 → 一共 3 个错误态。
+    // 加上保活的「推荐」与播客「热门」→ 一共 3 个错误态。
     expect(find.text('加载失败', skipOffstage: false).evaluate().length, 3);
 
     // ── Tab 3 我的：主题切换立即生效 ─────────────────────────────────

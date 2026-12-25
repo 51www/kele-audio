@@ -54,8 +54,10 @@ class PodcastChannel {
 
   /// 内置频道列表。
   ///
-  /// 口径：`热门` 用榜单保证「一进来就有真内容」；其余频道用 2~4 个关键词，
-  /// 每条 25 个结果，合并后一般 40~80 档节目，翻不到底也不至于太空。
+  /// 口径：`热门` 用榜单保证「一进来就有真内容」；类型频道必须使用苹果官方
+  /// 「类型榜单」支持的 genre id（`itunes.apple.com/cn/rss/toppodcasts/limit=100/genre={id}/json`，
+  /// 名称可在 `podcasts.apple.com/cn/genre/{id}` 核对），再叠加 1~4 个关键词搜索补充。
+  /// 新增频道前先实测该 id 在 cn 区有真实返回，不得自造分类。
   /// 「英语学习」保留 cn 区（实测国内出品的英语节目多数托管在国内 CDN，
   /// 可播率 20/20；境外大台 blubrry/omny 不可用，按托管商而非语言判断）。
   static const List<PodcastChannel> builtIn = [
@@ -63,25 +65,49 @@ class PodcastChannel {
     PodcastChannel(
       id: 'pod_business',
       name: '商业财经',
-      genre: 1321, // Business
+      genre: 1321, // Apple 商务（Business）
       keywords: ['商业', '财经', '投资', '创业'],
     ),
     PodcastChannel(
       id: 'pod_story',
       name: '故事人文',
-      genre: 1324, // Society & Culture
+      genre: 1324, // Apple 社会与文化（Society & Culture）
       keywords: ['故事', '人文', '历史', '读书'],
+    ),
+    PodcastChannel(
+      id: 'pod_crime',
+      name: '犯罪纪实',
+      genre: 1488, // Apple 犯罪纪实（True Crime）
+      keywords: ['刑侦', '悬疑故事'],
+    ),
+    PodcastChannel(
+      id: 'pod_comedy',
+      name: '喜剧',
+      genre: 1303, // Apple 喜剧（Comedy）
+      keywords: ['脱口秀', '搞笑'],
     ),
     PodcastChannel(
       id: 'pod_tech',
       name: '科技',
-      genre: 1318, // Technology
+      genre: 1318, // Apple 科技（Technology）
       keywords: ['科技', '互联网', '编程', '人工智能'],
+    ),
+    PodcastChannel(
+      id: 'pod_health',
+      name: '健康与健身',
+      genre: 1512, // Apple 健康与健身（Health & Fitness）
+      keywords: ['健身', '健康'],
+    ),
+    PodcastChannel(
+      id: 'pod_news',
+      name: '新闻',
+      genre: 1489, // Apple 新闻（News）
+      keywords: ['新闻', '早报'],
     ),
     PodcastChannel(
       id: 'pod_english',
       name: '英语学习',
-      genre: 1304, // Education（国内英语节目多落在这个榜单里）
+      genre: 1304, // Apple 教育（Education，国内英语节目多落在这个榜单里）
       keywords: ['英语听力', '英语口语', '雅思', 'English learning'],
     ),
   ];
