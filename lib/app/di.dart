@@ -425,7 +425,8 @@ class AppServices {
     client.warmupIfNeeded().catchError((Object e) {
       _log('warmup error: $e');
     });
-    // WebDAV 自动拉取（默认关，用户开了才跑；失败静默）
+    // WebDAV 自动同步：启动双向对比 + 退到后台自动推送（默认关，失败静默）
+    webdav.attachLifecycle();
     webdav.autoSyncOnStart();
     // 同时装载上次的收听会话（**不自动发声**），让 MiniPlayer 一进来就有内容
     player.restoreLastSession().catchError((Object e) {

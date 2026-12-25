@@ -220,8 +220,10 @@ class _WebdavPageState extends State<WebdavPage> {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('启动时自动拉取'),
-                subtitle: const Text('冷启动后台对比云端，较新则覆盖本机'),
+                title: const Text('启动与后台自动同步'),
+                subtitle: const Text(
+                  '冷启动对比云端：本机有改动则上传，云端较新则下载；退到后台自动推送',
+                ),
                 value: service.autoSync,
                 onChanged: service.setAutoSync,
               ),

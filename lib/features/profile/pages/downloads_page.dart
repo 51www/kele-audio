@@ -13,8 +13,23 @@ import '../../../core/services/settings_store.dart';
 ///
 /// 结构：头部（总占用 + 开关）→ 按专辑分组的任务列表
 /// （状态徽标 / 进度、单集删除、整本删除、暂停 / 继续）→ 全部清理。
-class DownloadsPage extends StatelessWidget {
+/// 专辑默认折叠，只显示概览；点击专辑展开单集列表。
+class DownloadsPage extends StatefulWidget {
   const DownloadsPage({super.key});
+
+  @override
+  State<DownloadsPage> createState() => _DownloadsPageState();
+}
+
+class _DownloadsPageState extends State<DownloadsPage> {
+  /// 当前展开单集的专辑（默认全部折叠）。
+  final Set<String> _expandedAlbums = {};
+
+  void _toggleAlbum(String albumId) {
+    setState(() {
+      if (!_expandedAlbums.remove(albumId)) _expandedAlbums.add(albumId);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +69,8 @@ class DownloadsPage extends StatelessWidget {
                       return _AlbumSection(
                         albumId: albumId,
                         tasks: byAlbum[albumId]!,
+                        expanded: _expandedAlbums.contains(albumId),
+                        onToggle: () => _toggleAlbum(albumId),
                       );
                     },
                   ),
@@ -176,12 +193,19 @@ class DownloadsPage extends StatelessWidget {
   }
 }
 
-/// 一个专辑的任务分组。
+/// 一个专辑的任务分组（可折叠，默认收起）。
 class _AlbumSection extends StatelessWidget {
-  const _AlbumSection({required this.albumId, required this.tasks});
+  const _AlbumSection({
+    required this.albumId,
+    required this.tasks,
+    required this.expanded,
+    required this.onToggle,
+  });
 
   final String albumId;
   final List<DownloadTask> tasks;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -204,9 +228,9 @@ class _AlbumSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => context.push('/album/$albumId'),
+            onTap: onToggle,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -231,6 +255,22 @@ class _AlbumSection extends StatelessWidget {
                       ],
                     ),
                   ),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: tokens.onHairline,
+                  ),
+                  IconButton(
+                    tooltip: '专辑详情',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => context.push('/album/$albumId'),
+                    icon: Icon(
+                      Icons.arrow_outward_rounded,
+                      size: 18,
+                      color: tokens.onHairline,
+                    ),
+                  ),
                   if (done < tasks.length)
                     IconButton(
                       tooltip: paused ? '继续下载' : '暂停下载',
@@ -252,8 +292,10 @@ class _AlbumSection extends StatelessWidget {
               ),
             ),
           ),
-          Divider(height: 1, color: tokens.hairlineColor),
-          for (final t in tasks) _ChapterTile(task: t),
+          if (expanded) ...[
+            Divider(height: 1, color: tokens.hairlineColor),
+            for (final t in tasks) _ChapterTile(task: t),
+          ],
         ],
       ),
       ),

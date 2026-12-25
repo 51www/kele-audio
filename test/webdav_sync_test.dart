@@ -223,4 +223,93 @@ void main() {
     expect((await d.sync.upload()).ok, isFalse);
     expect((await d.sync.download()).ok, isFalse);
   });
+
+  test('启动自动同步：本机新增阅读记录时上传而不是被云端覆盖', () async {
+    final d = _Device();
+    await d.sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await d.kv.setString(WebdavSyncService.keyAuto, '1');
+    await d.kv.setString('reader_history', '[{"bookId":"b1"}]');
+    expect((await d.sync.upload()).ok, isTrue);
+
+    // 上传后本地继续阅读产生新记录，云端未变
+    const updated = '[{"bookId":"b1","chapter":5}]';
+    await d.kv.setString('reader_history', updated);
+    await d.sync.autoSyncOnStart();
+
+    expect(d.kv.getString('reader_history'), updated, reason: '本机阅读记录不应被覆盖');
+    final snapshot = jsonDecode(
+      utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
+    ) as Map<String, dynamic>;
+    final keys = (snapshot['payload'] as Map)['keys'] as Map;
+    expect(keys['reader_history'], updated, reason: '本机改动应自动推送到云端');
+  });
+
+  test('启动自动同步：云端自上次同步后更新则下载', () async {
+    final a = _Device();
+    await a.sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await a.kv.setString('theme_preset', '5');
+    expect((await a.sync.upload()).ok, isTrue);
+
+    final b = _Device();
+    await b.sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await b.kv.setString(WebdavSyncService.keyAuto, '1');
+    await b.kv.setString('theme_preset', '1');
+    await b.sync.autoSyncOnStart();
+
+    expect(b.kv.getString('theme_preset'), '5');
+  });
+
+  test('后台自动推送：只上传本机改动，云端已更新则跳过', () async {
+    final a = _Device();
+    await a.sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await a.kv.setString(WebdavSyncService.keyAuto, '1');
+    await a.kv.setString('reader_history', '[{"bookId":"old"}]');
+    expect((await a.sync.upload()).ok, isTrue);
+
+    await a.kv.setString('reader_history', '[{"bookId":"new"}]');
+    await a.sync.autoPushOnBackground();
+    final pushed = jsonDecode(
+      utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
+    ) as Map<String, dynamic>;
+    expect(
+      ((pushed['payload'] as Map)['keys'] as Map)['reader_history'],
+      '[{"bookId":"new"}]',
+    );
+
+    // b 的本机比云端旧：后台推送应跳过，不改写本机，也不覆盖云端
+    final b = _Device();
+    await b.sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await b.kv.setString(WebdavSyncService.keyAuto, '1');
+    await b.kv.setString(WebdavSyncService.keyLastSync, '2000-01-01T00:00:00Z');
+    await b.kv.setString('reader_history', '[{"bookId":"local"}]');
+    await b.sync.autoPushOnBackground();
+    expect(b.kv.getString('reader_history'), '[{"bookId":"local"}]');
+    final kept = jsonDecode(
+      utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
+    ) as Map<String, dynamic>;
+    expect(
+      ((kept['payload'] as Map)['keys'] as Map)['reader_history'],
+      '[{"bookId":"new"}]',
+    );
+  });
 }

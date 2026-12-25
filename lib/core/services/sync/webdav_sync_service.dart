@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../api/key_value_store.dart';
 import '../../api/webdav_client.dart';
@@ -88,7 +88,7 @@ class WebdavBookRef {
 ///   云端更新则「下载覆盖」，否则「上传覆盖」；不做逐项合并；
 /// - **凭据只存本机 KV**，不解绑删除云端文件；
 /// - Web 端浏览器直连受 CORS 限制，入口只在 IO 平台出现。
-class WebdavSyncService extends ChangeNotifier {
+class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   WebdavSyncService({
     required this.kv,
     required this.backup,
@@ -138,7 +138,7 @@ class WebdavSyncService extends ChangeNotifier {
 
   bool get bound => serverUrl != null;
 
-  /// 启动时自动拉取（默认关，避免每次冷启动都发请求）。
+  /// 启动/后台自动同步（默认关，避免每次冷启动都发请求）。
   bool get autoSync => kv.getString(keyAuto) == '1';
 
   DateTime? get lastSyncAt =>
@@ -261,11 +261,64 @@ class WebdavSyncService extends ChangeNotifier {
     });
   }
 
-  /// 冷启动自动拉取（[autoSync] 打开时由 DI 调用，失败静默）。
+  /// 冷启动自动同步（[autoSync] 打开时由 DI 调用，失败静默）。
+  ///
+  /// 走 [syncNow] 的双向判定：云端自上次同步后有更新才下载，否则上传
+  /// 本机（含阅读/收听进度）。不能无条件 [download]，否则会把本机尚未
+  /// 推送的阅读记录覆盖掉。
   Future<void> autoSyncOnStart() async {
     if (!autoSync || !bound || _busy) return;
-    final res = await download();
+    final res = await syncNow();
     if (!res.ok) debugPrint('[webdav] 自动同步失败：${res.message}');
+  }
+
+  /// 注册应用前后台监听：退到后台时自动推送本机改动。
+  void attachLifecycle() {
+    if (_lifecycleAttached) return;
+    _lifecycleAttached = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  bool _lifecycleAttached = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      autoPushOnBackground();
+    }
+  }
+
+  /// 退到后台时的自动推送：只上传、不改写本机；云端自上次同步后有更新
+  /// 则跳过，把冲突判定留给下次启动（避免覆盖另一台设备刚推上去的数据）。
+  Future<void> autoPushOnBackground() async {
+    if (!autoSync || !bound || _busy) return;
+    final creds = _creds();
+    if (creds == null) return;
+    final res = await _guard(() async {
+      final store = _store(creds.$1, creds.$2, creds.$3);
+      await store.ensureDir(dir);
+      final remote = WebdavManifest.fromJson(
+        await store.getFile('$dir/$manifestFile'),
+      );
+      final since = lastSyncAt;
+      final remoteNewer = remote != null &&
+          (since == null || remote.updatedAt.isAfter(since.toUtc()));
+      if (remoteNewer) {
+        return const WebdavSyncResult.ok('云端有新数据，跳过后台推送');
+      }
+      return _upload(store);
+    });
+    if (!res.ok) debugPrint('[webdav] 后台自动推送失败：${res.message}');
+  }
+
+  @override
+  void dispose() {
+    if (_lifecycleAttached) {
+      WidgetsBinding.instance.removeObserver(this);
+      _lifecycleAttached = false;
+    }
+    super.dispose();
   }
 
   // ---------------------------------------------------------------- 内部

@@ -1,0 +1,161 @@
+{
+  "run_at": "2026-12-21T02:33:36.525Z",
+  "sample": {
+    "bvid": "BV1WgsP6JEfG",
+    "cid": 43639770047,
+    "title": "【全1000集】必看大语文纪录片《跟着书本去旅行》读万卷书，行万里路，孩子必看的大语文纪录片"
+  },
+  "conclusion": "A 方案不成立：CDN 强制校验 Referer，音频只能继续走反代",
+  "rows": [
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=www.bilibili.com（现状基线）",
+      "referer": "https://www.bilibili.com/",
+      "status": 206,
+      "type": "application/octet-stream",
+      "bytes": 2048,
+      "head": "000000206674797069736f35",
+      "ms": 457
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA only（无 Referer ← 关键）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 115
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=example.com（外站）",
+      "referer": "https://example.com/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 109
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=localhost:8088（自建站）",
+      "referer": "http://localhost:8088/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 99
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "无 UA 无 Referer（参考）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 146,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 112
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=www.bilibili.com（现状基线）",
+      "referer": "https://www.bilibili.com/",
+      "status": 206,
+      "type": "application/octet-stream",
+      "bytes": 2048,
+      "head": "000000206674797069736f35",
+      "ms": 120
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA only（无 Referer ← 关键）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 109
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=example.com（外站）",
+      "referer": "https://example.com/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 126
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "UA + Referer=localhost:8088（自建站）",
+      "referer": "http://localhost:8088/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 114
+    },
+    {
+      "host": "upos-sz-mirrorcos.bilivideo.com",
+      "case": "无 UA 无 Referer（参考）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 146,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 100
+    },
+    {
+      "host": "upos-sz-mirrorcosb.bilivideo.com",
+      "case": "UA + Referer=www.bilibili.com（现状基线）",
+      "referer": "https://www.bilibili.com/",
+      "status": 206,
+      "type": "application/octet-stream",
+      "bytes": 2048,
+      "head": "000000206674797069736f35",
+      "ms": 419
+    },
+    {
+      "host": "upos-sz-mirrorcosb.bilivideo.com",
+      "case": "UA only（无 Referer ← 关键）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 99
+    },
+    {
+      "host": "upos-sz-mirrorcosb.bilivideo.com",
+      "case": "UA + Referer=example.com（外站）",
+      "referer": "https://example.com/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 112
+    },
+    {
+      "host": "upos-sz-mirrorcosb.bilivideo.com",
+      "case": "UA + Referer=localhost:8088（自建站）",
+      "referer": "http://localhost:8088/",
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 548,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 116
+    },
+    {
+      "host": "upos-sz-mirrorcosb.bilivideo.com",
+      "case": "无 UA 无 Referer（参考）",
+      "referer": null,
+      "status": 403,
+      "type": "application/octet-stream",
+      "bytes": 146,
+      "head": "3c68746d6c3e0d0a3c686561",
+      "ms": 109
+    }
+  ]
+}
