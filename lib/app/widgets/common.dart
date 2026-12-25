@@ -138,11 +138,20 @@ class _Badge extends StatelessWidget {
 
 /// 页面头：大标题 + 一句话说明。
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.actions});
+  const PageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.actions,
+    this.leading,
+  });
 
   final String title;
   final String? subtitle;
   final List<Widget>? actions;
+
+  /// 可选前置按钮（二级页返回键）。
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +166,11 @@ class PageHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (leading != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: leading!,
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

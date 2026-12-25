@@ -80,7 +80,7 @@ void main() {
       }
     });
 
-    test('一般模式默认主题1、儿童模式默认主题5（预设 id 稳定；已移除 id 返回 null）', () {
+    test('预设 id 稳定（一般默认主题6、儿童默认主题5；已移除 id 返回 null）', () {
       expect(AppThemePreset.warmPaper.id, 1);
       expect(AppThemePreset.mintSpring.id, 5);
       expect(AppThemePreset.fromId(1), AppThemePreset.warmPaper);

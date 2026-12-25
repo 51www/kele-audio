@@ -12,10 +12,11 @@ import '../../core/data/daos.dart';
 import '../../core/data/local_database.dart';
 import '../../core/services/listen_stats.dart';
 import '../../core/services/player/player_service.dart';
+import '../../core/services/sync/webdav_sync_service.dart';
 
 /// 与 pubspec.yaml 的 version 保持一致（M5 设置页/关于页共用）。
 /// 注意：关于页显示优先用 PackageInfo 真实版本，此常量仅作兜底。
-const String appVersion = '1.2.0';
+const String appVersion = '1.6.0';
 
 /// Tab 3 我的（PRD §5.6）。
 ///
@@ -34,6 +35,7 @@ class ProfilePage extends StatelessWidget {
     // watch PlayerService：播放落进度（_saveNow→play_log）后摘要自动刷新
     context.watch<PlayerService>();
     final daos = context.read<Daos>();
+    final webdav = context.watch<WebdavSyncService>();
     final stats = ListenStats.fromEntries(daos.playLogs.all());
 
     return SafeArea(
@@ -128,6 +130,20 @@ class ProfilePage extends StatelessWidget {
                     label: '听书统计',
                     stage: '',
                     onTap: () => context.push('/profile/stats'),
+                  ),
+                  _divider(tokens),
+                  _EntryTile(
+                    icon: Icons.cloud_sync_outlined,
+                    label: 'WebDAV 同步',
+                    stage: '',
+                    trailing: _SyncStatusPill(
+                      label: webdav.syncStatusLabel,
+                      ok: webdav.bound &&
+                          webdav.lastSyncAt != null &&
+                          !webdav.busy &&
+                          !webdav.hasLocalChanges,
+                    ),
+                    onTap: () => context.push('/profile/webdav'),
                   ),
                   _divider(tokens),
                   _EntryTile(
@@ -241,12 +257,14 @@ class _EntryTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.stage = '',
+    this.trailing,
   });
 
   final IconData icon;
   final String label;
   final String stage;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +278,7 @@ class _EntryTile extends StatelessWidget {
             Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 12),
             Expanded(child: Text(label, style: tokens.bodyStyle)),
+            ?trailing,
             if (stage.isNotEmpty) StageTag(stage),
             const SizedBox(width: 6),
             Icon(
@@ -268,6 +287,36 @@ class _EntryTile extends StatelessWidget {
               size: 20,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// WebDAV 同步状态胶囊（已同步 / 有本地改动 / 同步中 / 未绑定）。
+class _SyncStatusPill extends StatelessWidget {
+  const _SyncStatusPill({required this.label, required this.ok});
+
+  final String label;
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final color = ok ? scheme.secondary : scheme.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(tokens.radiusPill),
+      ),
+      child: Text(
+        label,
+        style: tokens.captionStyle.copyWith(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

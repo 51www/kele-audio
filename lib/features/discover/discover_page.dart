@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import '../../app/di.dart';
 import '../../app/theme/app_tokens.dart';
-import '../../app/widgets/glass_panel.dart';
 import '../../app/theme/theme_controller.dart';
 import '../../core/api/content_config.dart';
 import '../../core/api/podcast_source.dart';
@@ -128,23 +127,33 @@ class _DiscoverPageState extends State<DiscoverPage> {
       bottom: false,
       child: Column(
         children: [
-          _buildSearchEntry(context, tokens, scheme, showToggle: !kids),
-          // 版面节奏（设计稿）：区块间大留白（spaceLg）分隔，
-          // 分区标题与其下的分类条紧凑（spaceSm）。
           Padding(
             padding: EdgeInsets.fromLTRB(
               tokens.spaceMd,
-              tokens.spaceLg,
+              tokens.spaceSm,
+              tokens.spaceMd,
+              0,
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('发现', style: tokens.displayStyle),
+            ),
+          ),
+          _buildSearchEntry(context, tokens, scheme),
+          if (!kids) _buildModePills(tokens, scheme),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              tokens.spaceMd,
               tokens.spaceMd,
               tokens.spaceSm,
             ),
-            child: Row(
-              children: [
-                Text(
-                  _isPodcast ? '按节目类型找' : '按类型找内容',
-                  style: tokens.sectionStyle,
-                ),
-              ],
+            child: Text(
+              _isPodcast ? '按节目类型找' : '按类型找内容',
+              style: tokens.sectionStyle.copyWith(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           if (_isPodcast)
@@ -169,80 +178,102 @@ class _DiscoverPageState extends State<DiscoverPage> {
     );
   }
 
-  /// 搜索入口 + 形态切换（M11.2）。
+  /// 显式形态切换胶囊：听书 / 播客（参考图选中态：紫色浅底 + 紫色文字）。
   ///
-  /// 布局口径（已与产品确认）：
-  /// - 搜索胶囊占满剩余宽度，**切换按钮在搜索框右侧**（不是框内嵌入），
-  ///   两者同高、间距 10、按钮 44×44 保证触控面积；
-  /// - 按钮兼作状态指示：听书＝耳机（低对比度）；播客＝话筒＋主题色浅底；
-  /// - 点击整页切换（placeholder、分类行、信息流一起换），不做下拉菜单。
-Widget _buildSearchEntry(
-    BuildContext context,
-    AppTokens tokens,
-    ColorScheme scheme, {
-    required bool showToggle,
-  }) {
-    // 雾面极简：搜索条是一块圆角矩形玻璃（16 圆角），右侧切换按钮同为
-    // 玻璃方块（14 圆角），两者共用白色 6% 填充 + 1px 亮边；
-    // 不用胶囊/正圆，避免和「录音」「播放」类按钮混淆。
+  /// 「听书」不与下方内容分类「有声书」重名（书架筛选同一术语）。
+  Widget _buildModePills(AppTokens tokens, ColorScheme scheme) {
+    Widget pill(String label, bool selected, VoidCallback onTap) {
+      return Material(
+        color: selected
+            ? scheme.primary.withValues(alpha: 0.18)
+            : scheme.surfaceContainer,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+            child: Text(
+              label,
+              style: tokens.captionStyle.copyWith(
+                color: selected ? scheme.primary : scheme.onSurface,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
         tokens.spaceMd,
-        tokens.spaceMd,
+        tokens.spaceSm,
         tokens.spaceMd,
         0,
       ),
       child: Row(
         children: [
-          Expanded(
-            child: GlassPanel(
-              radius: 16,
-              blur: 20,
-              shadow: false,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => context.push(
-                    _isPodcast ? '/search?src=apple' : '/search',
+          pill('听书', !_isPodcast, () {
+            if (_isPodcast) setState(() => _mode = _BrowseMode.audio);
+          }),
+          const SizedBox(width: 8),
+          pill('播客', _isPodcast, () {
+            if (!_isPodcast) setState(() => _mode = _BrowseMode.podcast);
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// 搜索入口（大圆角深色搜索条，对齐参考图）。
+  Widget _buildSearchEntry(
+    BuildContext context,
+    AppTokens tokens,
+    ColorScheme scheme,
+  ) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spaceMd,
+        tokens.spaceSm,
+        tokens.spaceMd,
+        0,
+      ),
+      child: Material(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          onTap: () =>
+              context.push(_isPodcast ? '/search?src=apple' : '/search'),
+          child: SizedBox(
+            height: 46,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
                   ),
-                  child: SizedBox(
-                    height: 46,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Row(
-                        children: [
-                          Icon(Icons.search_rounded,
-                              size: 21, color: tokens.onHairline),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _isPodcast
-                                  ? '搜索播客节目、主播…'
-                                  : '搜索有声书、相声、播单…',
-                              style: tokens.captionStyle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _isPodcast
+                          ? '搜索播客节目、主播…'
+                          : '搜索有声书、相声、播单…',
+                      style: tokens.captionStyle.copyWith(fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
-          if (showToggle) ...[
-            const SizedBox(width: 10),
-            _ModeSwitchButton(
-              podcast: _isPodcast,
-              onTap: () => setState(() {
-                _mode = _isPodcast ? _BrowseMode.audio : _BrowseMode.podcast;
-              }),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -316,27 +347,32 @@ class _ChipRow extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
         itemCount: labels.length,
-        separatorBuilder: (_, _) => SizedBox(width: tokens.spaceMd),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
           final selected = i == selectedIndex;
           return InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(tokens.radiusPill),
             onTap: () => onSelect(i),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
               decoration: BoxDecoration(
-                color: selected ? scheme.primary : scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(12),
+                color: selected
+                    ? scheme.primary.withValues(alpha: 0.18)
+                    : scheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(tokens.radiusPill),
                 border: Border.all(
-                  color: selected ? scheme.primary : tokens.hairlineColor,
+                  color: selected
+                      ? scheme.primary.withValues(alpha: 0.35)
+                      : Colors.transparent,
                 ),
               ),
               child: Text(
                 labels[i],
-                style: tokens.bodyStyle.copyWith(
+                style: tokens.captionStyle.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: selected ? scheme.onPrimary : scheme.onSurface,
+                  fontSize: 12.5,
+                  color: selected ? scheme.primary : scheme.onSurface,
                 ),
               ),
             ),
@@ -347,51 +383,3 @@ class _ChipRow extends StatelessWidget {
   }
 }
 
-/// 搜索框右侧的形态切换按钮（46×46 玻璃方块，14 圆角）。
-///
-/// 语义：听书＝耳机；播客＝「播客」图标（同心电波 + 中心点）。
-/// **刻意不用话筒**——话筒是「录音/说话」的通用符号，放在这里容易
-/// 被误读成「点一下开始录音」。切到播客后按钮加主色浅染 + 主色图标。
-class _ModeSwitchButton extends StatelessWidget {
-  const _ModeSwitchButton({required this.podcast, required this.onTap});
-
-  /// 当前是否处于播客形态。
-  final bool podcast;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(14);
-    return Tooltip(
-      message: podcast ? '切换到听书' : '切换到播客',
-      child: Semantics(
-        button: true,
-        label: podcast ? '当前为播客，点击切回听书' : '当前为听书，点击切换到播客',
-        child: GlassPanel(
-          radius: 14,
-          blur: 20,
-          shadow: false,
-          tint: podcast ? scheme.primary.withValues(alpha: 0.14) : null,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: radius,
-              onTap: onTap,
-              child: SizedBox(
-                width: 46,
-                height: 46,
-                child: Icon(
-                  podcast ? Icons.podcasts_rounded : Icons.headphones_rounded,
-                  size: 20,
-                  color: podcast ? scheme.primary : tokens.onHairline,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

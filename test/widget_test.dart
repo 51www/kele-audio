@@ -45,27 +45,30 @@ void main() {
     await tester.pumpAndSettle();
     await pumpThroughLoad(tester);
 
-    // ── Tab 1 发现：搜索入口 + 分类 chips + 加载态/错误态（flutter_test 无网络） ──
-    // 顶部品牌栏已隐藏（搜索功能收敛为内容流顶部的搜索胶囊）
+    // ── Tab 1 首页（方案 2 收听台）：空态 + 无播放条 ─────────────────
+    expect(find.text('收藏、订阅与本地书，打开就能听'), findsOneWidget);
+    expect(find.text('还没有收藏或订阅内容'), findsOneWidget);
+    expect(find.byType(MiniPlayer), findsNothing); // 无播放内容 → 不显示播放条
+
+    // ── Tab 2 发现：大标题 + 搜索入口 + 显式形态胶囊 + 分类 chips ────
+    await tester.tap(find.text('发现'));
+    await tester.pumpAndSettle();
+    await pumpThroughLoad(tester);
     expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
     expect(find.text('按类型找内容'), findsOneWidget);
-    expect(find.byType(MiniPlayer), findsNothing); // 无播放内容 → 不显示播放条
 
     // M3：分类 chips 来自内容配置（assets/api/content_config.json）
     for (final label in ['推荐', '有声书', '相声曲艺', '讲书', '音乐', '电台', '英语听力']) {
       expect(find.text(label), findsOneWidget);
     }
 
-    // M11.2：搜索框右侧的「听书 / 播客」切换（默认听书，点击整页切播客）
-    expect(find.byTooltip('切换到播客'), findsOneWidget);
-    await tester.tap(find.byTooltip('切换到播客'));
+    // 显式形态胶囊切换播客（听书 / 播客不再藏在搜索框右侧）
+    await tester.tap(find.text('播客'));
     await tester.pump();
     expect(find.text('搜索播客节目、主播…'), findsOneWidget);
     expect(find.text('按节目类型找'), findsOneWidget);
     expect(find.text('热门'), findsOneWidget);
-    expect(find.byTooltip('切换到听书'), findsOneWidget);
-    // 切回听书：原来的分类与搜索文案原样回来（状态不被销毁）
-    await tester.tap(find.byTooltip('切换到听书'));
+    await tester.tap(find.text('听书'));
     await tester.pump();
     expect(find.text('搜索有声书、相声、播单…'), findsOneWidget);
     expect(find.text('按类型找内容'), findsOneWidget);
@@ -82,32 +85,21 @@ void main() {
     // 测试里已经挂载过，此时榜单接口同样失败 → 一共 3 个错误态。
     expect(find.text('加载失败', skipOffstage: false).evaluate().length, 3);
 
-    // ── Tab 2 书架：空态 + 建表/DAO 读写 Demo ───────────────────────
-    await tester.tap(find.text('书架'));
-    await tester.pumpAndSettle();
-    expect(find.text('书架还是空的'), findsOneWidget);
-
-    await scrollTo(tester, find.text('本地数据层 · core/data'));
-    expect(find.text('本地数据层 · core/data'), findsOneWidget);
-
-    await tester.tap(find.text('运行建表 + DAO 读写 Demo'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('DAO 读写 Demo 通过'), findsOneWidget);
-    expect(find.textContaining('schema v1'), findsWidgets);
-
     // ── Tab 3 我的：主题切换立即生效 ─────────────────────────────────
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     await scrollTo(tester, find.text('工程自检 · M1 骨架'));
     expect(find.text('工程自检 · M1 骨架'), findsOneWidget);
-
-    await tester.tap(find.text('静夜墨灰'));
-    await tester.pumpAndSettle();
+    // 默认主题为深空紫夜（#1A1B24 深色视觉）
     expect(services.theme.preset, AppThemePreset.inkNight);
 
     await tester.tap(find.text('暖纸书卷'));
     await tester.pumpAndSettle();
     expect(services.theme.preset, AppThemePreset.warmPaper);
+
+    await tester.tap(find.text('深空紫夜'));
+    await tester.pumpAndSettle();
+    expect(services.theme.preset, AppThemePreset.inkNight);
 
     // ── 二级页：可达 + 返回 + 播放条显隐稳定 ────────────────────────
     // 关于/版本已并入设置页：我的页不再有独立入口

@@ -17,8 +17,8 @@ class HomeShell extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
   static const _destinations = [
+    (icon: Icons.home_outlined, active: Icons.home_rounded, label: '首页'),
     (icon: Icons.explore_outlined, active: Icons.explore_rounded, label: '发现'),
-    (icon: Icons.menu_book_outlined, active: Icons.menu_book_rounded, label: '书架'),
     (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: '我的'),
   ];
 
@@ -55,8 +55,8 @@ class HomeShell extends StatelessWidget {
               : navigationShell,
           bottomNavigationBar: DecoratedBox(
             decoration: BoxDecoration(
-              color: tokens.glassFill,
-              border: Border(top: BorderSide(color: tokens.glassBorder)),
+              color: Theme.of(context).colorScheme.surface,
+              border: Border(top: BorderSide(color: tokens.hairlineColor)),
             ),
             child: Theme(
               data: Theme.of(context).copyWith(

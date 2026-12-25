@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
 import '../../api/key_value_store.dart';
 import '../../api/webdav_client.dart';
+import '../backup/backup_keys.dart';
 import '../backup/backup_service.dart';
 import '../reader/book_file_store.dart';
 import '../reader/book_store.dart';
@@ -97,7 +99,10 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
         clientFactory,
     this.appVersionProvider,
     this.afterSync,
-  }) : _clientFactory = clientFactory ?? _defaultFactory;
+    this.pushDelay = const Duration(seconds: 30),
+  }) : _clientFactory = clientFactory ?? _defaultFactory {
+    _localDirty = kv.getString(keyDirty) == '1';
+  }
 
   static const String keyUrl = 'webdav_url';
   static const String keyUsername = 'webdav_username';
@@ -105,6 +110,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   static const String keyDir = 'webdav_dir';
   static const String keyAuto = 'webdav_auto';
   static const String keyLastSync = 'webdav_last_sync';
+  static const String keyDirty = 'webdav_local_dirty';
   static const String defaultDir = 'kele-audio';
 
   static const String snapshotFile = 'snapshot.json';
@@ -120,9 +126,27 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// 同步落库后的刷新钩子（重载主题/书架/播放参数/本地书等内存缓存）。
   final Future<void> Function()? afterSync;
 
+  /// 本地数据写入后多久触发防抖自动推送。
+  final Duration pushDelay;
+
   bool _busy = false;
+  bool _localDirty = false;
+  bool _suppressDirty = false;
+  Timer? _pushTimer;
 
   bool get busy => _busy;
+
+  /// 本机是否有尚未推送到云端的改动。
+  bool get hasLocalChanges => _localDirty;
+
+  /// 同步状态（我的页 / 同步页状态提示）。
+  String get syncStatusLabel {
+    if (!bound) return '未绑定';
+    if (_busy) return '同步中';
+    if (_localDirty) return '有本地改动';
+    if (lastSyncAt == null) return '待首次同步';
+    return '已同步';
+  }
 
   String? get serverUrl {
     final v = (kv.getString(keyUrl) ?? '').trim();
@@ -211,7 +235,71 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> setAutoSync(bool v) async {
     await kv.setString(keyAuto, v ? '1' : '0');
+    if (v) {
+      if (_localDirty) _scheduleAutoPush();
+    } else {
+      _pushTimer?.cancel();
+      _pushTimer = null;
+    }
     notifyListeners();
+  }
+
+  /// 本地同步数据写入后由 [TrackingKeyValueStore] 回调：置脏并防抖推送。
+  void onLocalWrite(String key) {
+    if (_suppressDirty || !_isSyncKey(key)) return;
+    markLocalDirty();
+  }
+
+  /// 显式标记本机有未同步改动（测试 / 外部写入入口）。
+  void markLocalDirty() {
+    if (!_localDirty) {
+      _localDirty = true;
+      unawaited(kv.setString(keyDirty, '1'));
+      notifyListeners();
+    }
+    _scheduleAutoPush();
+  }
+
+  /// 只有进入同步集的数据变更才算脏（缓存/接口参数/WebDAV 自身配置不计）。
+  bool _isSyncKey(String key) {
+    if (key.startsWith(BackupWhitelist.readerProgressPrefix)) return true;
+    if (key.startsWith(BackupWhitelist.readerAnnotationPrefix)) return true;
+    if (const {'t_shelf', 't_play_history', 't_play_log'}.contains(key)) {
+      return true;
+    }
+    if (key == BackupWhitelist.shelfAlbumMetaKey) return true;
+    if (BackupWhitelist.settingsItems.any((e) => e.key == key)) return true;
+    if (BackupWhitelist.secureItems.any((e) => e.key == key)) return true;
+    return false;
+  }
+
+  void _scheduleAutoPush() {
+    // 已有待执行的推送就不重置计时：连续写入（如播放进度）也能在
+    // pushDelay 后按时推送，而不是被无限延后。
+    if (_pushTimer?.isActive ?? false) return;
+    if (!autoSync || !bound) return;
+    _pushTimer = Timer(pushDelay, () {
+      _pushTimer = null;
+      unawaited(_autoPush());
+    });
+  }
+
+  Future<void> _autoPush() async {
+    if (!autoSync || !bound || _busy || !hasLocalChanges) return;
+    final creds = _creds();
+    if (creds == null) return;
+    final res = await _guard(() async {
+      final store = _store(creds.$1, creds.$2, creds.$3);
+      return _pushIfRemoteNotNewer(store);
+    });
+    if (!res.ok) debugPrint('[webdav] 自动推送失败：${res.message}');
+  }
+
+  Future<void> _markClean() async {
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    _localDirty = false;
+    await kv.setString(keyDirty, '0');
   }
 
   // ---------------------------------------------------------------- 同步
@@ -292,28 +380,34 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// 退到后台时的自动推送：只上传、不改写本机；云端自上次同步后有更新
   /// 则跳过，把冲突判定留给下次启动（避免覆盖另一台设备刚推上去的数据）。
   Future<void> autoPushOnBackground() async {
-    if (!autoSync || !bound || _busy) return;
+    if (!autoSync || !bound || _busy || !hasLocalChanges) return;
     final creds = _creds();
     if (creds == null) return;
     final res = await _guard(() async {
       final store = _store(creds.$1, creds.$2, creds.$3);
-      await store.ensureDir(dir);
-      final remote = WebdavManifest.fromJson(
-        await store.getFile('$dir/$manifestFile'),
-      );
-      final since = lastSyncAt;
-      final remoteNewer = remote != null &&
-          (since == null || remote.updatedAt.isAfter(since.toUtc()));
-      if (remoteNewer) {
-        return const WebdavSyncResult.ok('云端有新数据，跳过后台推送');
-      }
-      return _upload(store);
+      return _pushIfRemoteNotNewer(store);
     });
     if (!res.ok) debugPrint('[webdav] 后台自动推送失败：${res.message}');
   }
 
+  Future<WebdavSyncResult> _pushIfRemoteNotNewer(CloudStore store) async {
+    await store.ensureDir(dir);
+    final remote = WebdavManifest.fromJson(
+      await store.getFile('$dir/$manifestFile'),
+    );
+    final since = lastSyncAt;
+    final remoteNewer = remote != null &&
+        (since == null || remote.updatedAt.isAfter(since.toUtc()));
+    if (remoteNewer) {
+      return const WebdavSyncResult.ok('云端有新数据，跳过自动推送');
+    }
+    return _upload(store);
+  }
+
   @override
   void dispose() {
+    _pushTimer?.cancel();
+    _pushTimer = null;
     if (_lifecycleAttached) {
       WidgetsBinding.instance.removeObserver(this);
       _lifecycleAttached = false;
@@ -372,6 +466,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
         books: refs,
       ).toJson(),
     );
+    await _markClean();
     await kv.setString(keyLastSync, now.toIso8601String());
     notifyListeners();
     return WebdavSyncResult.ok(
@@ -389,7 +484,13 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
     try {
       final staged = await backup.parseImport(raw);
-      await backup.applyImport(staged);
+      // 应用云端快照时的写入不算「本机改动」，否则会立刻再触发一次上传。
+      _suppressDirty = true;
+      try {
+        await backup.applyImport(staged);
+      } finally {
+        _suppressDirty = false;
+      }
     } on BackupFailure catch (e) {
       return WebdavSyncResult.fail('云端快照无法导入：${e.message}');
     }
@@ -407,6 +508,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
       fetched++;
     }
 
+    await _markClean();
     await kv.setString(
       keyLastSync,
       remote.updatedAt.toUtc().toIso8601String(),

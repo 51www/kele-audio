@@ -194,7 +194,7 @@ void main() {
       final controller = ThemeController(kv);
       await controller.load();
       expect(controller.children, isFalse);
-      expect(controller.preset, AppThemePreset.warmPaper); // 默认主题1
+      expect(controller.preset, AppThemePreset.inkNight); // 默认主题6 深空紫夜
 
       await controller.setChildren(true);
       expect(controller.children, isTrue);
@@ -239,7 +239,7 @@ void main() {
         await kv.setString(ThemeController.presetKey, removedId);
         final controller = ThemeController(kv);
         await controller.load();
-        expect(controller.preset, AppThemePreset.warmPaper);
+        expect(controller.preset, AppThemePreset.inkNight);
         expect(AppThemePreset.fromId(int.parse(removedId)), isNull);
         expect(() => AppTheme.of(controller.preset), returnsNormally);
       }

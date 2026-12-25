@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 enum AppThemePreset {
   warmPaper(1, '暖纸书卷'),
   mintSpring(5, '薄荷春芽'),
-  inkNight(6, '静夜墨灰');
+  inkNight(6, '深空紫夜');
 
   const AppThemePreset(this.id, this.label);
 
@@ -146,26 +146,26 @@ class ThemePalette {
     onError: Color(0xFFFFFFFF),
   );
 
-  // ── 主题6：静夜墨灰·雾面极简夜用（Frosted Night）──────────────────
-  // 近黑炭底（#0F1113）+ 中性灰面板：层与层之间只靠 3~4% 的明度和
-  // 毛玻璃描边区分，饱和色只留给状态（薄荷绿），克制、安静、夜里不刺眼。
+  // ── 主题6：深空紫夜·深色默认皮肤（Deep Space Night）──────────────
+  // 参考图对齐：深蓝灰底（#1A1B24）+ 石墨卡片 + 紫色强调色。
+  // 所有文字组合均满足 WCAG AA（≥4.5:1），由 theme_contrast_test 守卫。
   static const ThemePalette inkNight = ThemePalette(
     isDark: true,
-    page: Color(0xFF0F1113), // 近黑炭底
-    cardTop: Color(0xFF181B1D), // 中性灰面板（比底色亮一档即可）
-    cardBottom: Color(0xFF141618),
-    hairline: Color(0xFF2A2E31), // 发丝线
-    ink: Color(0xFFF2F4F5), // 冷白
-    inkSoft: Color(0xFFC0C6CA),
-    inkWeak: Color(0xFF98A1A6),
-    primary: Color(0xFF9ED8B4), // 薄荷绿：只作状态色/强调色
-    onPrimary: Color(0xFF0E2118),
-    secondary: Color(0xFFD3A6AE), // 藕粉（次级状态）
-    onSecondary: Color(0xFF2B1518),
-    accentTop: Color(0xFFA8D0B8), // 薄荷渐变
-    accentBottom: Color(0xFF7FAE93),
-    onAccent: Color(0xFF0E2118),
-    error: Color(0xFFFF8C82), // 深底上的珊瑚红（提亮保可读）
-    onError: Color(0xFF2A0F0C),
+    page: Color(0xFF1A1B24), // 深蓝灰底（不用纯黑）
+    cardTop: Color(0xFF242634), // 石墨卡片亮面
+    cardBottom: Color(0xFF20222E),
+    hairline: Color(0xFF34364A), // 发丝线
+    ink: Color(0xFFFFFFFF),
+    inkSoft: Color(0xFFD8DAE8),
+    inkWeak: Color(0xFFA6A9C0),
+    primary: Color(0xFFA78BFA), // 强调紫
+    onPrimary: Color(0xFF1E123E),
+    secondary: Color(0xFF5BD6A4),
+    onSecondary: Color(0xFF062014),
+    accentTop: Color(0xFFC4B5FD), // 紫色渐变点缀
+    accentBottom: Color(0xFFA78BFA),
+    onAccent: Color(0xFF1E123E),
+    error: Color(0xFFFF6B6B),
+    onError: Color(0xFF1A1B24),
   );
 }

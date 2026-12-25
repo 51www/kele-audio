@@ -222,7 +222,7 @@ class _WebdavPageState extends State<WebdavPage> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('启动与后台自动同步'),
                 subtitle: const Text(
-                  '冷启动对比云端：本机有改动则上传，云端较新则下载；退到后台自动推送',
+                  '启动时双向对比；改动后约 30 秒自动推送，退到后台立即推送',
                 ),
                 value: service.autoSync,
                 onChanged: service.setAutoSync,

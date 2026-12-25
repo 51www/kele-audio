@@ -35,7 +35,11 @@ class AppTheme {
       onSurfaceVariant: p.inkSoft,
       outline: p.hairline,
       outlineVariant: p.hairline,
+      surfaceContainerLowest: p.page,
+      surfaceContainerLow: p.cardBottom,
       surfaceContainer: p.cardTop,
+      surfaceContainerHigh: p.cardTop,
+      surfaceContainerHighest: p.hairline,
       error: p.error,
       onError: p.onError,
     );
@@ -96,12 +100,12 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surfaceContainer,
         // 选中态不用实心主色（避免 label 色冲突），用主色淡染 + 主色文字
-        selectedColor: scheme.primary.withValues(alpha: 0.14),
+        selectedColor: scheme.primary.withValues(alpha: 0.18),
         labelStyle: tokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
         side: BorderSide(color: tokens.hairlineColor),
-        // 雾面极简：标签用 12 圆角的圆角矩形，不用胶囊
+        // 参考图的胶囊分类：全部圆角
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(tokens.radiusPill),
         ),
         showCheckmark: false,
       ),
@@ -109,14 +113,20 @@ class AppTheme {
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         height: 60,
-        indicatorColor: scheme.primary.withValues(alpha: 0.16),
-        labelTextStyle: WidgetStatePropertyAll(
-          tokens.captionStyle.copyWith(fontWeight: FontWeight.w600),
+        // 选中图标落在深灰胶囊内（白色图标），对齐参考图底栏
+        indicatorColor: scheme.surfaceContainerHigh,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => tokens.captionStyle.copyWith(
+            fontWeight: FontWeight.w600,
+            color: states.contains(WidgetState.selected)
+                ? scheme.onSurface
+                : scheme.onSurfaceVariant,
+          ),
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             color: states.contains(WidgetState.selected)
-                ? scheme.primary
+                ? scheme.onSurface
                 : scheme.onSurfaceVariant,
             size: 22,
           ),

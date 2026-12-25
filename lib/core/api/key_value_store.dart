@@ -12,6 +12,33 @@ abstract class KeyValueStore {
   Future<void> remove(String key);
 }
 
+/// 写入监听包装：透传所有读写，并在写入 / 删除落盘后回调 [onWrite]。
+///
+/// 用于把本地数据变更上报给自动同步（WebDAV），不改变任何存储语义。
+class TrackingKeyValueStore implements KeyValueStore {
+  TrackingKeyValueStore(this._inner);
+
+  final KeyValueStore _inner;
+
+  /// 写入或删除成功后的回调（参数为 key）。
+  void Function(String key)? onWrite;
+
+  @override
+  String? getString(String key) => _inner.getString(key);
+
+  @override
+  Future<void> setString(String key, String value) async {
+    await _inner.setString(key, value);
+    onWrite?.call(key);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    await _inner.remove(key);
+    onWrite?.call(key);
+  }
+}
+
 /// 内存实现：不落盘，用于命令行冒烟与测试。
 class MemoryKeyValueStore implements KeyValueStore {
   final Map<String, String> _data = <String, String>{};

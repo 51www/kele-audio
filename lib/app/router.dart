@@ -9,6 +9,7 @@ import '../features/profile/pages/dictionary_page.dart';
 import '../features/profile/pages/downloads_page.dart';
 import '../features/profile/pages/settings_page.dart';
 import '../features/profile/pages/stats_page.dart';
+import '../features/home/home_page.dart';
 import '../features/profile/pages/webdav_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/player/player_page.dart';
@@ -28,7 +29,7 @@ class AppRouter {
   AppRouter._();
 
   static final GoRouter router = GoRouter(
-    initialLocation: '/discover',
+    initialLocation: '/home',
     debugLogDiagnostics: false,
     // 页面用 RouteAware 感知被覆盖/重新露出（阅读计时等），信号统一走路由。
     observers: [appRouteObserver],
@@ -37,20 +38,30 @@ class AppRouter {
         builder: (context, state, navigationShell) =>
             HomeShell(navigationShell: navigationShell),
         branches: [
-          // 1. 发现
+          // 1. 首页（方案 2：场景化收听台）
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/home',
+              name: 'home',
+              builder: (context, state) => const HomePage(),
+              routes: [
+                // 全部收藏：完整收藏 / 订阅 / 本地书列表，支持类型筛选与搜索
+                GoRoute(
+                  path: 'collection',
+                  name: 'home-collection',
+                  builder: (context, state) => ShelfPage(
+                    initialFilter: state.uri.queryParameters['filter'],
+                  ),
+                ),
+              ],
+            ),
+          ]),
+          // 2. 发现
           StatefulShellBranch(routes: [
             GoRoute(
               path: '/discover',
               name: 'discover',
               builder: (context, state) => const DiscoverPage(),
-            ),
-          ]),
-          // 2. 书架
-          StatefulShellBranch(routes: [
-            GoRoute(
-              path: '/shelf',
-              name: 'shelf',
-              builder: (context, state) => const ShelfPage(),
             ),
           ]),
           // 3. 我的（含 5 个二级页）

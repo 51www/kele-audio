@@ -14,7 +14,7 @@ import 'app_palette.dart';
 ///   之后用户仍可手动切到任意其他主题；
 /// - 退出儿童模式不做强制换肤，保持当前主题。
 ///
-/// 旧「跟随系统 / 浅色 / 深色」设置仅做一次性迁移（深色 → 主题6 静夜墨灰），
+/// 旧「跟随系统 / 浅色 / 深色」设置仅做一次性迁移（深色 → 主题6 深空紫夜），
 /// 不再对外暴露 ThemeMode。
 ///
 /// 兼容：旧版本可能保存主题 3/4/7 的 id，这类 id 已无对应预设，
@@ -22,7 +22,7 @@ import 'app_palette.dart';
 class ThemeController extends ChangeNotifier {
   ThemeController(this._kv);
 
-  /// 当前主题（存预设 id，如 '1'）。默认主题1「暖纸书卷」。
+  /// 当前主题（存预设 id，如 '6'）。默认主题6「深空紫夜」。
   static const String presetKey = 'theme_preset';
 
   /// 旧「浅色/深色/跟随系统」key，仅迁移读取。
@@ -36,11 +36,11 @@ class ThemeController extends ChangeNotifier {
 
   final KeyValueStore _kv;
 
-  AppThemePreset _preset = AppThemePreset.warmPaper;
+  AppThemePreset _preset = AppThemePreset.inkNight;
   bool _children = false;
   bool _loaded = false;
 
-  /// 当前主题（默认主题1）。可自由切换任意预设。
+  /// 当前主题（默认主题6「深空紫夜」）。可自由切换任意预设。
   AppThemePreset get preset => _preset;
 
   /// 儿童模式开关（M6）：主题皮肤 + 白名单内容过滤，不做操作限制。
@@ -59,7 +59,7 @@ class ThemeController extends ChangeNotifier {
   }
 
   /// 读预设 id；无值或为已移除主题（3/4/7）时回退默认主题1。
-  /// [migrateLegacy] 时兼容旧「浅色/深色」设置：深色 → 主题6 静夜墨灰。
+  /// [migrateLegacy] 时兼容旧「浅色/深色」设置：深色 → 主题6 深空紫夜。
   AppThemePreset _readPreset(String key, {bool migrateLegacy = false}) {
     final id = int.tryParse(_kv.getString(key) ?? '');
     final preset = AppThemePreset.fromId(id);
@@ -67,7 +67,7 @@ class ThemeController extends ChangeNotifier {
     if (migrateLegacy && _kv.getString(legacyModeKey) == 'dark') {
       return AppThemePreset.inkNight;
     }
-    return AppThemePreset.warmPaper;
+    return AppThemePreset.inkNight;
   }
 
   /// 切换主题（任意预设，无模式限制）。

@@ -82,9 +82,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   /// 由一套 [ThemePalette] 构建全主题共用的结构 token。
   factory AppTokens.ofPalette(ThemePalette p) => AppTokens(
-        radiusSm: 8,
-        radiusMd: 14,
-        radiusLg: 20,
+        radiusSm: 10,
+        radiusMd: 16,
+        radiusLg: 22,
         radiusPill: 999,
         radiusGlass: 20,
         glassBlur: 24,
@@ -111,22 +111,22 @@ class AppTokens extends ThemeExtension<AppTokens> {
         onHairline: p.inkWeak,
         onAccent: p.onAccent,
         displayStyle: TextStyle(
-          fontSize: 28,
+          fontSize: 30,
           height: 1.2,
           fontWeight: FontWeight.w800,
-          letterSpacing: 0.5,
+          letterSpacing: -0.5,
           color: p.ink,
         ),
         titleStyle: TextStyle(
-          fontSize: 20,
+          fontSize: 22,
           height: 1.3,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: p.ink,
         ),
         sectionStyle: TextStyle(
-          fontSize: 15,
+          fontSize: 17,
           height: 1.4,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: p.ink,
         ),
         bodyStyle: TextStyle(
@@ -135,7 +135,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
           color: p.inkSoft,
         ),
         captionStyle: TextStyle(
-          fontSize: 12,
+          fontSize: 12.5,
           height: 1.4,
           color: p.inkWeak,
         ),
@@ -150,7 +150,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   static AppTokens of(BuildContext context) =>
       Theme.of(context).extension<AppTokens>() ??
-      AppTokens.ofPalette(ThemePalette.warmPaper);
+      AppTokens.ofPalette(ThemePalette.inkNight);
 
   @override
   AppTokens copyWith({

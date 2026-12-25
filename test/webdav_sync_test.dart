@@ -283,6 +283,7 @@ void main() {
     expect((await a.sync.upload()).ok, isTrue);
 
     await a.kv.setString('reader_history', '[{"bookId":"new"}]');
+    a.sync.markLocalDirty();
     await a.sync.autoPushOnBackground();
     final pushed = jsonDecode(
       utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
@@ -302,6 +303,7 @@ void main() {
     await b.kv.setString(WebdavSyncService.keyAuto, '1');
     await b.kv.setString(WebdavSyncService.keyLastSync, '2000-01-01T00:00:00Z');
     await b.kv.setString('reader_history', '[{"bookId":"local"}]');
+    b.sync.markLocalDirty();
     await b.sync.autoPushOnBackground();
     expect(b.kv.getString('reader_history'), '[{"bookId":"local"}]');
     final kept = jsonDecode(
@@ -311,5 +313,44 @@ void main() {
       ((kept['payload'] as Map)['keys'] as Map)['reader_history'],
       '[{"bookId":"new"}]',
     );
+  });
+
+  test('本地同步数据写入会置脏，并在防抖后自动上传', () async {
+    final kv = TrackingKeyValueStore(MemoryKeyValueStore());
+    final db = LocalDatabase(kv);
+    final backup = BackupService(kv: kv, db: db);
+    final sync = WebdavSyncService(
+      kv: kv,
+      backup: backup,
+      readerBooks: ReaderBookStore(kv),
+      clientFactory: (_, _, _) => cloud!,
+      pushDelay: const Duration(milliseconds: 40),
+    );
+    kv.onWrite = sync.onLocalWrite;
+    await sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await sync.setAutoSync(true);
+    expect((await sync.upload()).ok, isTrue);
+    expect(sync.hasLocalChanges, isFalse);
+
+    // 同步集内的键：置脏并等待防抖自动推送
+    await kv.setString('reader_history', '[{"bookId":"auto"}]');
+    expect(sync.hasLocalChanges, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(sync.hasLocalChanges, isFalse);
+    final snapshot = jsonDecode(
+      utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
+    ) as Map<String, dynamic>;
+    expect(
+      ((snapshot['payload'] as Map)['keys'] as Map)['reader_history'],
+      '[{"bookId":"auto"}]',
+    );
+
+    // 非同步集内的缓存键：不置脏
+    await kv.setString('some_cache_key', 'x');
+    expect(sync.hasLocalChanges, isFalse);
   });
 }

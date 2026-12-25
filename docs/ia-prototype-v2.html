@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>可乐听书 · 方案 2 深色视觉原型</title>
+<style>
+  :root {
+    --bg: #1A1B24;
+    --surface: #242634;
+    --surface-2: #303244;
+    --surface-3: #3A3D52;
+    --hairline: rgba(255,255,255,.08);
+    --ink: #FFFFFF;
+    --ink-soft: #E5E5EA;
+    --ink-weak: #8E8E93;
+    --ink-faint: #6F7186;
+    --purple: #A78BFA;
+    --purple-deep: #7C5CFF;
+    --purple-bg: #2E1A57;
+    --purple-soft: rgba(124, 92, 255, .18);
+    --green: #30D158;
+    --green-bg: rgba(48, 209, 88, .14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(900px 500px at 8% -5%, rgba(124,92,255,.12), transparent 60%),
+      radial-gradient(800px 500px at 95% 100%, rgba(124,92,255,.07), transparent 55%),
+      #12131C;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    padding: 42px 26px 60px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .eyebrow { font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--purple); font-weight: 700; margin-bottom: 12px; }
+  h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin: 0 0 12px; letter-spacing: -.03em; font-weight: 800; }
+  .lead { max-width: 780px; color: var(--ink-weak); font-size: 14.5px; line-height: 1.75; margin: 0 0 32px; }
+  .lead b { color: var(--ink-soft); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 36px; justify-items: center; }
+  .item { display: flex; flex-direction: column; align-items: center; width: 100%; }
+  .item-head { width: 100%; max-width: 394px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .item-head h2 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+  .item-head .hint { margin: 2px 0 0; font-size: 12px; color: var(--ink-weak); }
+  .badge { font-size: 10.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: var(--purple-soft); color: var(--purple); border: 1px solid rgba(167,139,250,.22); white-space: nowrap; }
+
+  /* ---------- phone ---------- */
+  .phone {
+    width: 374px; height: 820px; border-radius: 44px; padding: 9px;
+    background: #1A1A1B; box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07);
+    flex: none;
+  }
+  .phone-inner {
+    position: relative; width: 100%; height: 100%; border-radius: 36px; overflow: hidden;
+    background: var(--bg); display: flex; flex-direction: column;
+  }
+  .statusbar {
+    height: 30px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 20px 0; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em;
+  }
+  .statusbar .dots { display: flex; align-items: center; gap: 4px; }
+  .statusbar .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-soft); opacity: .75; }
+  .viewport { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  .viewport::-webkit-scrollbar { display: none; }
+  .screen { padding: 8px 18px 18px; min-height: 100%; }
+
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 4px 0 16px; }
+  .page-head h3 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 800; letter-spacing: -.03em; }
+  .page-head p { margin: 5px 0 0; font-size: 12.5px; color: var(--ink-weak); }
+  .round-btn {
+    width: 38px; height: 38px; border-radius: 50%; border: none; flex: none;
+    background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .round-btn.ghost { background: transparent; }
+
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 18px 0 10px; }
+  .section-head:first-child { margin-top: 0; }
+  .section-head h4 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+  .section-head a { color: var(--purple); font-size: 12px; font-weight: 600; text-decoration: none; }
+
+  .card { background: var(--surface); border-radius: 20px; }
+  .cover {
+    position: relative; border-radius: 14px; overflow: hidden; flex: none;
+    display: flex; align-items: flex-end; padding: 7px;
+    color: #fff; font-weight: 800; font-size: 10px; line-height: 1.25;
+    text-shadow: 0 1px 6px rgba(0,0,0,.55);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1);
+  }
+  .cover::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: radial-gradient(circle at 22% 18%, rgba(255,255,255,.26) 0 18%, transparent 44%),
+      repeating-linear-gradient(135deg, rgba(255,255,255,.07) 0 2px, transparent 2px 9px);
+    mix-blend-mode: screen;
+  }
+  .cover span { position: relative; z-index: 1; }
+  .c1 { background: linear-gradient(145deg, #2B1D4A 0%, #6D28D9 60%, #F472B6 100%); }
+  .c2 { background: linear-gradient(145deg, #16303A 0%, #0F766E 55%, #67E8F9 100%); }
+  .c3 { background: linear-gradient(145deg, #3A1D1D 0%, #B45309 55%, #FDE68A 100%); }
+  .c4 { background: linear-gradient(145deg, #1B2740 0%, #2563EB 55%, #93C5FD 100%); }
+  .c5 { background: linear-gradient(145deg, #0F3D2E 0%, #16A34A 55%, #BBF7D0 100%); }
+  .c6 { background: linear-gradient(145deg, #3B2A18 0%, #92400E 55%, #FCD34D 100%); }
+
+  .progress { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .progress > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7C5CFF, #C4A7FF); }
+
+  .hero-card { padding: 12px; display: flex; gap: 12px; align-items: center; }
+  .hero-cover { width: 76px; height: 76px; border-radius: 16px; font-size: 11px; }
+  .hero-body { flex: 1; min-width: 0; }
+  .hero-kicker { font-size: 10.5px; color: var(--purple); font-weight: 700; margin-bottom: 3px; }
+  .hero-body h4 { margin: 0 0 3px; font-size: 16px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-body p { margin: 0 0 8px; font-size: 11.5px; color: var(--ink-weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 10.5px; color: var(--ink-weak); }
+  .hero-meta .progress { flex: 1; }
+  .cta {
+    display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: 999px;
+    padding: 8px 13px; font-size: 11.5px; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg, #7C5CFF, #9F7AFF); box-shadow: 0 6px 16px rgba(124,92,255,.28);
+  }
+  .cta.sub { background: var(--surface-2); box-shadow: none; color: var(--ink-soft); }
+  .hero-foot { display: flex; align-items: center; gap: 9px; }
+  .hero-foot .remain { font-size: 10.5px; color: var(--ink-weak); }
+
+  .row-list { display: flex; flex-direction: column; gap: 8px; }
+  .row-card { padding: 9px 10px; display: flex; align-items: center; gap: 10px; }
+  .row-card .cover { width: 48px; height: 48px; border-radius: 12px; font-size: 8.5px; }
+  .row-body { flex: 1; min-width: 0; }
+  .row-top { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .row-top h5 { margin: 0; font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-body p { margin: 0; font-size: 11px; color: var(--ink-weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-sub { margin-top: 3px; font-size: 10px; color: var(--ink-faint); display: flex; gap: 5px; align-items: center; }
+  .pill { display: inline-flex; align-items: center; padding: 2.5px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+  .pill.purple { background: var(--purple-soft); color: var(--purple); }
+  .pill.green { background: var(--green-bg); color: var(--green); }
+  .pill.gray { background: var(--surface-2); color: var(--ink-weak); }
+  .play-btn { width: 32px; height: 32px; border-radius: 50%; border: none; flex: none; background: var(--surface-2); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; }
+  .play-btn.accent { background: linear-gradient(135deg,#7C5CFF,#9F7AFF); color: #fff; }
+  .unread { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); flex: none; }
+
+  /* collection cards */
+  .collection-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .col-card { min-width: 0; }
+  .col-card .cover { width: 100%; aspect-ratio: 1.32 / 1; height: auto; border-radius: 16px; padding: 9px; font-size: 12px; }
+  .col-card h5 { margin: 8px 0 3px; font-size: 13.5px; line-height: 1.3; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .col-card .meta { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ink-weak); margin-bottom: 6px; }
+  .col-card .progress { height: 4px; }
+
+  .local-strip { padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .file-badge {
+    width: 32px; height: 40px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: var(--surface-2); border: 1px solid rgba(255,255,255,.08);
+    font-size: 8px; font-weight: 800; color: var(--purple); letter-spacing: .03em;
+  }
+  .local-strip .row-body h5 { font-size: 13px; margin: 0 0 2px; }
+  .local-strip .row-body p { font-size: 10.5px; }
+
+  /* ---------- discover (reference-aligned) ---------- */
+  .disc-head { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 16px; }
+  .disc-head h3 { margin: 0; font-size: 31px; font-weight: 800; letter-spacing: -.04em; }
+  .search-bar {
+    display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 16px;
+    background: var(--surface); color: var(--ink-weak); font-size: 13.5px; margin-bottom: 14px;
+  }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .chip {
+    padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: var(--surface-2); color: var(--ink-soft); border: 1px solid transparent; cursor: pointer;
+    font-family: inherit;
+  }
+  .chip.on { background: var(--purple-bg); color: var(--purple); border-color: rgba(167,139,250,.28); }
+  .disc-section-title { font-size: 21px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 12px; }
+  .rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .rec-item { min-width: 0; }
+  .rec-cover { width: 100%; aspect-ratio: 1.12 / 1; border-radius: 16px; display: flex; align-items: flex-end; padding: 10px; font-size: 12px; }
+  .rec-item h5 { margin: 9px 0 3px; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+  .rec-item p { margin: 0; font-size: 12px; color: var(--ink-weak); }
+  .hot-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; }
+  .hot-row .cover { width: 46px; height: 46px; border-radius: 12px; font-size: 8px; }
+  .hot-row h5 { margin: 0 0 3px; font-size: 13px; font-weight: 700; }
+  .hot-row p { margin: 0; font-size: 11px; color: var(--ink-weak); }
+  .hot-rank { width: 18px; font-size: 15px; font-weight: 800; color: var(--ink-faint); text-align: center; flex: none; letter-spacing: -.02em; }
+  .hot-rank.top { color: var(--purple); }
+
+  /* ---------- collection page ---------- */
+  .top-bar { display: flex; align-items: center; gap: 8px; margin: 2px 0 14px; }
+  .top-bar h3 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+  .top-bar .round-btn { margin-left: auto; }
+  .collection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .collection-item { min-width: 0; }
+  .collection-item .cover { width: 100%; aspect-ratio: 1.12 / 1; height: auto; border-radius: 16px; padding: 10px; font-size: 13px; }
+  .collection-item h5 { margin: 8px 0 3px; font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .collection-item p { margin: 0; font-size: 11.5px; color: var(--ink-weak); }
+  .type-badge {
+    position: absolute; top: 8px; left: 8px; z-index: 2; padding: 3px 7px; border-radius: 999px;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(8px); color: var(--ink-soft);
+    font-size: 9.5px; font-weight: 700; text-shadow: none;
+  }
+
+  /* ---------- profile ---------- */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 20px; }
+  .stat { padding: 12px 10px; }
+  .stat b { display: block; font-size: 17px; font-weight: 800; margin-bottom: 3px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .stat span { font-size: 10.5px; color: var(--ink-weak); }
+  .menu { overflow: hidden; }
+  .menu-item { display: flex; align-items: center; gap: 11px; padding: 13px 14px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--hairline); }
+  .menu-item:last-child { border-bottom: none; }
+  .menu-ico {
+    width: 30px; height: 30px; border-radius: 9px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-2); color: var(--purple);
+  }
+  .menu-item .chev { margin-left: auto; color: var(--ink-faint); font-size: 17px; }
+  .sync-status { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; color: var(--green); background: var(--green-bg); padding: 4px 9px; border-radius: 999px; }
+  .sync-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+
+  /* miniplayer + tabbar */
+  .miniplayer {
+    flex: none; margin: 0 12px 8px; padding: 7px 10px; border-radius: 18px; background: var(--surface);
+    display: flex; align-items: center; gap: 9px; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+  }
+  .miniplayer .cover { width: 34px; height: 34px; border-radius: 10px; font-size: 7px; padding: 4px; }
+  .mp-body { flex: 1; min-width: 0; }
+  .mp-title { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-sub { font-size: 10px; color: var(--ink-weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .mp-play { width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--surface-2); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .tabbar {
+    flex: none; height: 60px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center;
+    padding: 0 18px 6px; background: var(--bg);
+  }
+  .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink-faint); font-size: 10px; font-weight: 600; }
+  .tab .tab-pill { width: 48px; height: 28px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
+  .tab.on { color: var(--ink); }
+  .tab.on .tab-pill { background: var(--surface-2); }
+  .tab.on .tab-pill svg { stroke: #fff; }
+
+  /* style spec */
+  .spec { margin-top: 36px; padding: 24px; border-radius: 24px; background: var(--surface); border: 1px solid var(--hairline); }
+  .spec h3 { margin: 0 0 6px; font-size: 17px; font-weight: 800; }
+  .spec p { margin: 0 0 18px; color: var(--ink-weak); font-size: 13px; line-height: 1.7; }
+  .spec-grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 22px; }
+  .spec-block h4 { margin: 0 0 10px; font-size: 12px; color: var(--ink-weak); font-weight: 600; letter-spacing: .04em; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-soft); }
+  .swatch i { width: 22px; height: 22px; border-radius: 7px; border: 1px solid rgba(255,255,255,.12); display: inline-block; }
+  .spec-list { margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--ink-soft); line-height: 1.9; }
+  .spec-list b { color: var(--ink); font-weight: 700; }
+  .type-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+  .type-row .sample { color: #fff; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+  .type-row .note { font-size: 11px; color: var(--ink-weak); }
+
+  @media (max-width: 900px) {
+    body { padding: 28px 14px 48px; }
+    .grid { grid-template-columns: 1fr; }
+    .phone { width: min(374px, 100%); }
+    .spec-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">可乐听书 · 方案 2 · 视觉方向</div>
+  <h1>深色界面视觉稿</h1>
+  <p class="lead">
+    按参考图对齐：<b>纯黑底</b>、<b>深灰卡片</b>、<b>紫色强调色</b>、<b>大字号粗标题</b>、<b>16～20px 圆角</b>、<b>胶囊分类与搜索框</b>。
+    仅调整视觉表现，信息架构仍为方案 2：首页「继续听 / 订阅更新 / 收藏待听」，完整列表收进「全部收藏」。
+  </p>
+
+  <div class="grid">
+    <!-- 首页 -->
+    <div class="item">
+      <div class="item-head">
+        <div>
+          <h2>首页 · 场景化收听台</h2>
+          <p class="hint">三类内容首屏都有入口，纵向内容量受控</p>
+        </div>
+        <span class="badge">方案 2 主屏</span>
+      </div>
+      <div class="phone">
+        <div class="phone-inner">
+          <div class="statusbar"><span>14:32</span><div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="viewport">
+            <div class="screen">
+              <div class="page-head">
+                <div>
+                  <h3>下午好</h3>
+                  <p>今天已听 42 分钟 · 继续上次的进度</p>
+                </div>
+                <button class="round-btn" aria-label="搜索">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                </button>
+              </div>
+
+              <div class="card hero-card">
+                <div class="cover hero-cover c1"><span>十日终焉</span></div>
+                <div class="hero-body">
+                  <div class="hero-kicker">有声书 · 上次听到第 12 集</div>
+                  <h4>【十日终焉】我来自终焉之地</h4>
+                  <p>第 12 集 · 我要开始说谎了</p>
+                  <div class="hero-meta">
+                    <div class="progress"><i style="width:43%"></i></div>
+                    <span>43%</span>
+                  </div>
+                  <div class="hero-foot">
+                    <button class="cta">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>
+                      继续听 · 第 12 集
+                    </button>
+                    <span class="remain">还剩 24 分钟</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="section-head"><h4>订阅更新</h4><a href="#">全部订阅 ›</a></div>
+              <div class="row-list">
+                <div class="card row-card">
+                  <div class="cover c5"><span>早咖啡</span></div>
+                  <div class="row-body">
+                    <div class="row-top"><h5>声动早咖啡</h5><span class="pill purple">新一期</span></div>
+                    <p>「杨国福们」在东京大阪排起长队</p>
+                    <div class="row-sub"><span>12 分钟前</span><span>·</span><span>尚未收听</span></div>
+                  </div>
+                  <button class="play-btn accent" aria-label="播放"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+                </div>
+                <div class="card row-card">
+                  <div class="cover c4"><span>忽左忽右</span></div>
+                  <div class="row-body">
+                    <div class="row-top"><h5>忽左忽右</h5><i class="unread"></i></div>
+                    <p>从一部电影聊起：我们如何理解城市</p>
+                    <div class="row-sub"><span>昨天更新</span><span>·</span><span>还剩 2 集未听</span></div>
+                  </div>
+                  <button class="play-btn" aria-label="播放"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+                </div>
+              </div>
+
+              <div class="section-head"><h4>收藏待听</h4><a href="#">全部收藏 ›</a></div>
+              <div class="collection-row">
+                <div class="col-card">
+                  <div class="cover c2"><span>神秘复苏</span></div>
+                  <h5>《神秘复苏》无删减完结</h5>
+                  <div class="meta"><span>有声书</span><span>·</span><span>1752 集</span></div>
+                  <div class="progress"><i style="width:12%"></i></div>
+                </div>
+                <div class="col-card">
+                  <div class="cover c3"><span>凡人修仙传</span></div>
+                  <h5>多人有声剧《凡人修仙传》</h5>
+                  <div class="meta"><span>有声书</span><span>·</span><span>合集</span></div>
+                  <div class="progress"><i style="width:0%"></i></div>
+                </div>
+              </div>
+
+              <div class="section-head" style="margin-top: 14px"><h4>本地书</h4><a href="#">全部本地书 ›</a></div>
+              <div class="card local-strip">
+                <span class="file-badge">EPUB</span>
+                <div class="row-body">
+                  <h5>长安的荔枝</h5>
+                  <p>已读 36% · 上次阅读今天 09:14</p>
+                </div>
+                <button class="play-btn" aria-label="继续阅读"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="miniplayer">
+            <div class="cover c5"><span>早咖啡</span></div>
+            <div class="mp-body"><div class="mp-title">声动早咖啡</div><div class="mp-sub">咖啡豆｜「杨国福们」在东京大阪排起长...</div></div>
+            <button class="mp-play" aria-label="播放"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+          <div class="tabbar">
+            <div class="tab on"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg></span><span>首页</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg></span><span>发现</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span>我的</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 发现 -->
+    <div class="item">
+      <div class="item-head">
+        <div>
+          <h2>发现 · 搜索 / 推荐 / 分类</h2>
+          <p class="hint">对齐参考图：大标题、搜索胶囊、选中紫胶囊、双列大卡</p>
+        </div>
+        <span class="badge">视觉参考对齐</span>
+      </div>
+      <div class="phone">
+        <div class="phone-inner">
+          <div class="statusbar"><span>21:35</span><div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="viewport">
+            <div class="screen">
+              <div class="disc-head">
+                <h3>发现</h3>
+                <button class="round-btn ghost" aria-label="搜索">
+                  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                </button>
+              </div>
+              <div class="search-bar">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                <span>搜索歌曲、书籍、播客......</span>
+              </div>
+              <div class="chips">
+                <button class="chip on">全部</button>
+                <button class="chip">音乐</button>
+                <button class="chip">有声书</button>
+                <button class="chip">播客</button>
+              </div>
+              <h4 class="disc-section-title">为你推荐</h4>
+              <div class="rec-grid">
+                <div class="rec-item">
+                  <div class="cover rec-cover c1"><span>精品有声书</span></div>
+                  <h5>精品有声书</h5>
+                  <p>精选故事与热门作品</p>
+                </div>
+                <div class="rec-item">
+                  <div class="cover rec-cover c4"><span>热门播客</span></div>
+                  <h5>热门播客</h5>
+                  <p>发现感兴趣的节目</p>
+                </div>
+                <div class="rec-item">
+                  <div class="cover rec-cover c2"><span>音乐推荐</span></div>
+                  <h5>音乐推荐</h5>
+                  <p>根据喜好发现音乐</p>
+                </div>
+                <div class="rec-item">
+                  <div class="cover rec-cover c6"><span>相声曲艺</span></div>
+                  <h5>相声与曲艺</h5>
+                  <p>传统曲艺与精彩故事</p>
+                </div>
+              </div>
+              <h4 class="disc-section-title" style="margin-top:24px">最近热门</h4>
+              <div class="hot-row">
+                <span class="hot-rank top">1</span>
+                <div class="cover c3"><span>十日终焉</span></div>
+                <div class="row-body"><h5>【十日终焉】我来自终焉之地</h5><p>紫襟 &amp; 白 · 60 集 · 2.3 万收藏</p></div>
+              </div>
+              <div class="hot-row">
+                <span class="hot-rank">2</span>
+                <div class="cover c2"><span>神秘复苏</span></div>
+                <div class="row-body"><h5>有声书《神秘复苏》无删减</h5><p>悬疑 · 1752 集</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="miniplayer">
+            <div class="cover c5"><span>早咖啡</span></div>
+            <div class="mp-body"><div class="mp-title">声动早咖啡</div><div class="mp-sub">咖啡豆｜「杨国福们」在东京大阪排起长...</div></div>
+            <button class="mp-play" aria-label="播放"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg></span><span>首页</span></div>
+            <div class="tab on"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg></span><span>发现</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span>我的</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全部收藏 -->
+    <div class="item">
+      <div class="item-head">
+        <div>
+          <h2>全部收藏 · 分类型查找</h2>
+          <p class="hint">完整列表放这里：类型胶囊 + 搜索 + 双列卡片</p>
+        </div>
+        <span class="badge">防长滚动</span>
+      </div>
+      <div class="phone">
+        <div class="phone-inner">
+          <div class="statusbar"><span>14:32</span><div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="viewport">
+            <div class="screen">
+              <div class="top-bar">
+                <button class="round-btn" aria-label="返回">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>
+                </button>
+                <h3>全部收藏</h3>
+                <button class="round-btn" aria-label="搜索">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                </button>
+              </div>
+              <div class="search-bar" style="margin-bottom:12px">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                <span>搜索收藏、订阅、本地书...</span>
+              </div>
+              <div class="chips">
+                <button class="chip on">全部</button>
+                <button class="chip">有声书</button>
+                <button class="chip">播客</button>
+                <button class="chip">本地书</button>
+              </div>
+              <div class="collection-grid">
+                <div class="collection-item">
+                  <div class="cover c1"><span class="type-badge">有声书</span><span>十日终焉</span></div>
+                  <h5>【十日终焉】我来自终焉之地</h5>
+                  <p>已听 43% · 第 12 / 60 集</p>
+                </div>
+                <div class="collection-item">
+                  <div class="cover c2"><span class="type-badge">有声书</span><span>神秘复苏</span></div>
+                  <h5>《神秘复苏》无删减完结</h5>
+                  <p>已听 12% · 1752 集</p>
+                </div>
+                <div class="collection-item">
+                  <div class="cover c5"><span class="type-badge">播客</span><span>声动早咖啡</span></div>
+                  <h5>声动早咖啡</h5>
+                  <p>订阅中 · 新一期 12 分钟前</p>
+                </div>
+                <div class="collection-item">
+                  <div class="cover c3"><span class="type-badge">本地书</span><span>长安的荔枝</span></div>
+                  <h5>长安的荔枝</h5>
+                  <p>EPUB · 已读 36%</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="miniplayer">
+            <div class="cover c5"><span>早咖啡</span></div>
+            <div class="mp-body"><div class="mp-title">声动早咖啡</div><div class="mp-sub">咖啡豆｜「杨国福们」在东京大阪排起长...</div></div>
+            <button class="mp-play" aria-label="播放"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg></span><span>首页</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg></span><span>发现</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span>我的</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 我的 -->
+    <div class="item">
+      <div class="item-head">
+        <div>
+          <h2>我的 · 工具与同步状态</h2>
+          <p class="hint">同步只显示状态；手动上传/下载收回 WebDAV 页兜底</p>
+        </div>
+        <span class="badge">深色卡片</span>
+      </div>
+      <div class="phone">
+        <div class="phone-inner">
+          <div class="statusbar"><span>14:32</span><div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="viewport">
+            <div class="screen">
+              <div class="page-head">
+                <div>
+                  <h3>我的</h3>
+                  <p>收藏与进度只存这台设备</p>
+                </div>
+              </div>
+              <div class="stats">
+                <div class="card stat"><b>42 分钟</b><span>今日收听</span></div>
+                <div class="card stat"><b>5.2 小时</b><span>本周收听</span></div>
+                <div class="card stat"><b>128 小时</b><span>累计收听</span></div>
+              </div>
+              <div class="section-head" style="margin-top:0"><h4>功能</h4></div>
+              <div class="card menu">
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>离线缓存<span class="chev">›</span></div>
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h4"/></svg></span>我的划线<span class="chev">›</span></div>
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h7v15H4zM13 5h7v15h-7z"/></svg></span>离线词库<span class="chev">›</span></div>
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></span>听书统计<span class="chev">›</span></div>
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>设置<span class="chev">›</span></div>
+                <div class="menu-item"><span class="menu-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 18a5 5 0 0 1-.1-10 7 7 0 0 1 13.4 2A4 4 0 0 1 19 18z"/><path d="M12 11v6m0-6-2.5 2.5M12 11l2.5 2.5"/></svg></span>WebDAV 同步<span class="sync-status">已同步</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="miniplayer">
+            <div class="cover c5"><span>早咖啡</span></div>
+            <div class="mp-body"><div class="mp-title">声动早咖啡</div><div class="mp-sub">咖啡豆｜「杨国福们」在东京大阪排起长...</div></div>
+            <button class="mp-play" aria-label="播放"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg></span><span>首页</span></div>
+            <div class="tab"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg></span><span>发现</span></div>
+            <div class="tab on"><span class="tab-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span>我的</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec">
+    <h3>这套视觉的规则速记</h3>
+    <p>对齐参考图后沉淀的 token，后续真实页面只改视觉时可直接照这套替换。</p>
+    <div class="spec-grid">
+      <div class="spec-block">
+        <h4>配色</h4>
+        <div class="swatches">
+          <span class="swatch"><i style="background:#1A1B24"></i>#1A1B24 页面底</span>
+          <span class="swatch"><i style="background:#242634"></i>#242634 卡片/搜索框</span>
+          <span class="swatch"><i style="background:#303244"></i>#303244 次级胶囊/按钮</span>
+          <span class="swatch"><i style="background:#2E1A57"></i>#2E1A57 选中胶囊底</span>
+          <span class="swatch"><i style="background:#A78BFA"></i>#A78BFA 强调紫</span>
+          <span class="swatch"><i style="background:#8E8E93"></i>#8E8E93 次要文字</span>
+        </div>
+      </div>
+      <div class="spec-block">
+        <h4>圆角 / 间距</h4>
+        <ul class="spec-list">
+          <li><b>卡片圆角</b> 20px · 封面/搜索框 16px · 胶囊 999px</li>
+          <li><b>页面左右边距</b> 18px · 卡片间距 12px</li>
+          <li><b>区块间距</b> 18～20px · 行内间距 10～12px</li>
+          <li><b>触控高度</b> 按钮/胶囊 ≥ 36px</li>
+        </ul>
+      </div>
+      <div class="spec-block">
+        <h4>字号</h4>
+        <div class="type-row"><span class="sample" style="font-size:31px">发现</span><span class="note">页面大标题 30～32 / 800</span></div>
+        <div class="type-row"><span class="sample" style="font-size:21px">为你推荐</span><span class="note">区块标题 20～22 / 800</span></div>
+        <div class="type-row"><span class="sample" style="font-size:16px">精品有声书</span><span class="note">卡片标题 16～18 / 800</span></div>
+        <div class="type-row"><span class="sample" style="font-size:12px;font-weight:400;color:#8E8E93">精选故事与热门作品</span><span class="note">辅助文字 12～13 / 400</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.chips').forEach(group => {
+    const chips = group.querySelectorAll('.chip');
+    chips.forEach(chip => chip.addEventListener('click', () => {
+      chips.forEach(c => c.classList.toggle('on', c === chip));
+    }));
+  });
+</script>
+</body>
+</html>

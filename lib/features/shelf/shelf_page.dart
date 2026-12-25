@@ -53,7 +53,10 @@ import 'shelf_updates.dart';
 /// 数据来自 [ShelfController.buildViews]（shelf × album × play_history 联合查询），
 /// 每次 build 同步重读，保证切回页面 / 收藏状态变化后读到最新进度。
 class ShelfPage extends StatefulWidget {
-  const ShelfPage({super.key});
+  const ShelfPage({super.key, this.initialFilter});
+
+  /// 进入时预设的类型：podcast / audiobook / books（null = 全部）。
+  final String? initialFilter;
 
   @override
   State<ShelfPage> createState() => _ShelfPageState();
@@ -84,9 +87,6 @@ extension _ShelfFilterX on _ShelfFilter {
     _ShelfFilter.audiobook => Icons.headphones_rounded,
     _ShelfFilter.books => Icons.menu_book_rounded,
   };
-
-  _ShelfFilter get next =>
-      _ShelfFilter.values[(index + 1) % _ShelfFilter.values.length];
 }
 
 /// 合并列表的统一条目：本地书 + 收藏专辑，排序/多选共用同一套逻辑。
@@ -136,6 +136,9 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
   /// 类型筛选（排序固定「最近」，不再提供排序菜单）
   _ShelfFilter _filter = _ShelfFilter.all;
 
+  /// 搜索关键词（按标题过滤收藏 / 订阅 / 本地书）
+  String _query = '';
+
   /// 文件夹数据（KV 持久化，仅书架页使用，故不进全局 DI）
   late final ShelfFolderStore _folderStore;
 
@@ -163,6 +166,12 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _filter = switch (widget.initialFilter) {
+      'podcast' => _ShelfFilter.podcast,
+      'audiobook' => _ShelfFilter.audiobook,
+      'books' => _ShelfFilter.books,
+      _ => _ShelfFilter.all,
+    };
     WidgetsBinding.instance.addObserver(this);
     _folderStore = ShelfFolderStore(context.read<AppServices>().kv);
     _updates = ShelfPodcastUpdates(
@@ -355,30 +364,6 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     }),
     child: const Text('取消'),
   );
-
-  // 类型筛选入口：一颗图标循环切换，非「全部」时着主色（状态可回溯）。
-  Widget _filterAction() {
-    final scheme = Theme.of(context).colorScheme;
-    return IconButton(
-      tooltip: '显示：${_filter.label}（点击切换类型）',
-      onPressed: () {
-        final next = _filter.next;
-        setState(() => _filter = next);
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text('显示：${next.label}'),
-              duration: const Duration(milliseconds: 1000),
-            ),
-          );
-      },
-      icon: Icon(
-        _filter.icon,
-        color: _filter == _ShelfFilter.all ? null : scheme.primary,
-      ),
-    );
-  }
 
   // ───────────────────────────────────────────────────────── 文件夹
   /// 拖到另一张卡片上：目标已在文件夹里 → 并入该文件夹；
@@ -1001,6 +986,12 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
       entry is _AlbumEntry && entry.view.album?.source != ContentSource.apple,
   };
 
+  bool _matchesQuery(_ShelfEntry entry) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return entry.title.toLowerCase().contains(q);
+  }
+
   /// 单张卡片（本地书 / 收藏专辑），文件夹面板与网格共用同一套外观。
   Widget _cardFor(
     _ShelfEntry entry,
@@ -1167,11 +1158,11 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
     ];
     final visible = <_ShelfEntry>[
       for (final entry in loose)
-        if (_matchesFilter(entry)) entry,
+        if (_matchesFilter(entry) && _matchesQuery(entry)) entry,
     ];
-    // 文件夹只在「全部」下展示：一个文件夹可能混装听书 / 播客 / 本地书，
+    // 文件夹只在「全部」且未搜索时展示：一个文件夹可能混装听书 / 播客 / 本地书，
     // 硬塞进单一类型筛选会让人以为内容丢了。
-    final folders = _filter == _ShelfFilter.all
+    final folders = _filter == _ShelfFilter.all && _query.trim().isEmpty
         ? _folderStore.folders
         : const <ShelfFolder>[];
     final albumIds = [
@@ -1212,7 +1203,14 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
           padding: EdgeInsets.only(bottom: tokens.spaceLg),
           children: [
             PageHeader(
-              title: '书架',
+              leading: ModalRoute.of(context)?.canPop == true
+                  ? IconButton(
+                      tooltip: '返回',
+                      onPressed: () => context.pop(),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    )
+                  : null,
+              title: '全部收藏',
               actions: _selecting
                   ? [_cancelSelectionAction()]
                   : [
@@ -1236,9 +1234,76 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
                         }),
                         icon: const Icon(Icons.checklist_rounded),
                       ),
-                      _filterAction(),
                     ],
             ),
+
+            // ── 搜索 + 类型胶囊（完整列表查找入口）──────────────────
+            if (!_selecting) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spaceMd,
+                  0,
+                  tokens.spaceMd,
+                  tokens.spaceSm,
+                ),
+                child: TextField(
+                  onChanged: (v) => setState(() => _query = v),
+                  style: tokens.bodyStyle.copyWith(
+                    color: scheme.onSurface,
+                    fontSize: 13.5,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '搜索收藏、订阅、本地书…',
+                    hintStyle: tokens.captionStyle,
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 19,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: scheme.surfaceContainer,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      borderSide: BorderSide(color: tokens.hairlineColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      borderSide: BorderSide(color: tokens.hairlineColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      borderSide: BorderSide(color: scheme.primary, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spaceMd,
+                  0,
+                  tokens.spaceMd,
+                  tokens.spaceXs,
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final f in _ShelfFilter.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _ShelfFilterChip(
+                            label: f.label,
+                            selected: _filter == f,
+                            onTap: () => setState(() => _filter = f),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
 
             // ── 续读条：最近一条未读完的书 / 专辑（最多 1 条）───────
             if (!_selecting && continueRecord != null)
@@ -1311,13 +1376,17 @@ class _ShelfPageState extends State<ShelfPage> with WidgetsBindingObserver {
               padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
               child: EmptyState(
                 icon: _filter.icon,
-                title: _filter == _ShelfFilter.all
-                    ? shelfEmptySpec.title
-                    : '「${_filter.label}」里还没有内容',
-                message: _filter == _ShelfFilter.all
-                    ? shelfEmptySpec.message
-                    : '换一个类型看看，或把内容收进书架（右上角图标可切回「全部」）。',
-                actionLabel: _filter == _ShelfFilter.all
+                title: _query.trim().isNotEmpty
+                    ? '没有找到「${_query.trim()}」'
+                    : (_filter == _ShelfFilter.all
+                        ? shelfEmptySpec.title
+                        : '「${_filter.label}」里还没有内容'),
+                message: _query.trim().isNotEmpty
+                    ? '换个关键词试试，或清空搜索。'
+                    : (_filter == _ShelfFilter.all
+                        ? shelfEmptySpec.message
+                        : '换一个类型看看，或把内容收进书架（上方类型可切回「全部」）。'),
+                actionLabel: _filter == _ShelfFilter.all && _query.trim().isEmpty
                     ? shelfEmptySpec.actionLabel
                     : null,
                 onAction: _showImportMenu,
@@ -2056,6 +2125,46 @@ class _FolderSheetState extends State<_FolderSheet> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 全部收藏页顶部的类型筛选胶囊（全部 / 播客 / 听书 / 看书）。
+class _ShelfFilterChip extends StatelessWidget {
+  const _ShelfFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected
+          ? scheme.primary.withValues(alpha: 0.18)
+          : scheme.surfaceContainer,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+          child: Text(
+            label,
+            style: tokens.captionStyle.copyWith(
+              color: selected ? scheme.primary : scheme.onSurface,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
         ),
       ),
     );

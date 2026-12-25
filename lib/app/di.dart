@@ -193,7 +193,8 @@ class AppServices {
     MediaSessionBridge? mediaBridge,
   }) async {
     final web = isWeb ?? kIsWeb;
-    final kv = await PrefsKeyValueStore.open();
+    // 包一层写入监听：本地同步数据变化时通知 WebDAV 自动推送。
+    final kv = TrackingKeyValueStore(await PrefsKeyValueStore.open());
 
     final config = await ApiConfigLoader.load(
       store: kv,
@@ -380,6 +381,9 @@ class AppServices {
       },
       afterSync: refreshAfterDataChange,
     );
+
+    // 本地数据写入 → 置脏并防抖自动上传（30s；退后台与冷启动兜底）。
+    kv.onWrite = webdav.onLocalWrite;
 
     return AppServices._(
       kv: kv,
