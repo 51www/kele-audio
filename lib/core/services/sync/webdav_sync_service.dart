@@ -10,6 +10,9 @@ import '../backup/backup_service.dart';
 import '../reader/book_file_store.dart';
 import '../reader/book_store.dart';
 
+/// 自动同步周期：应用运行期间每小时检查一次。
+const Duration webdavAutoSyncInterval = Duration(hours: 1);
+
 /// 一次同步的结果（页面 SnackBar 展示）。
 class WebdavSyncResult {
   const WebdavSyncResult.ok(this.message) : ok = true;
@@ -88,6 +91,9 @@ class WebdavBookRef {
 ///   增量传输；
 /// - **按更新时间覆盖**：`manifest.updatedAt` 与本地 `lastSyncAt` 比较，
 ///   云端更新则「下载覆盖」，否则「上传覆盖」；不做逐项合并；
+/// - **入口只有两个**：手动 [syncNow] 与自动同步（开关打开后运行期间每个
+///   [webdavAutoSyncInterval] 一轮，先读清单，只有云端更新或本机有改动才
+///   真正传输）；
 /// - **凭据只存本机 KV**，不解绑删除云端文件；
 /// - Web 端浏览器直连受 CORS 限制，入口只在 IO 平台出现。
 class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
@@ -99,7 +105,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
         clientFactory,
     this.appVersionProvider,
     this.afterSync,
-    this.pushDelay = const Duration(seconds: 30),
+    this.syncInterval = webdavAutoSyncInterval,
   }) : _clientFactory = clientFactory ?? _defaultFactory {
     _localDirty = kv.getString(keyDirty) == '1';
   }
@@ -126,13 +132,14 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// 同步落库后的刷新钩子（重载主题/书架/播放参数/本地书等内存缓存）。
   final Future<void> Function()? afterSync;
 
-  /// 本地数据写入后多久触发防抖自动推送。
-  final Duration pushDelay;
+  /// 自动同步周期（默认每小时；测试可缩短）。
+  final Duration syncInterval;
 
   bool _busy = false;
   bool _localDirty = false;
   bool _suppressDirty = false;
-  Timer? _pushTimer;
+  Timer? _autoTimer;
+  DateTime? _lastAutoTickAt;
 
   bool get busy => _busy;
 
@@ -162,7 +169,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get bound => serverUrl != null;
 
-  /// 启动/后台自动同步（默认关，避免每次冷启动都发请求）。
+  /// 自动同步开关（默认关）：开着时运行期间每个 [syncInterval] 检查一次。
   bool get autoSync => kv.getString(keyAuto) == '1';
 
   DateTime? get lastSyncAt =>
@@ -220,6 +227,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       await kv.setString(keyDir, d);
     }
+    _startAutoTimer(); // 已开着自动同步时，绑定后立刻进入每小时节奏
     notifyListeners();
     return const WebdavSyncResult.ok('已保存，点「立即同步」开始');
   }
@@ -229,6 +237,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     for (final k in const [keyUrl, keyUsername, keyPassword, keyDir]) {
       await kv.remove(k);
     }
+    _stopAutoTimer();
     notifyListeners();
     return const WebdavSyncResult.ok('已解绑，云端备份文件保留');
   }
@@ -236,15 +245,16 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setAutoSync(bool v) async {
     await kv.setString(keyAuto, v ? '1' : '0');
     if (v) {
-      if (_localDirty) _scheduleAutoPush();
+      _startAutoTimer();
+      unawaited(_autoTick()); // 开启后先按需同步一次，之后按周期检查
     } else {
-      _pushTimer?.cancel();
-      _pushTimer = null;
+      _stopAutoTimer();
     }
     notifyListeners();
   }
 
-  /// 本地同步数据写入后由 [TrackingKeyValueStore] 回调：置脏并防抖推送。
+  /// 本地同步数据写入后由 [TrackingKeyValueStore] 回调：只置脏做状态提示，
+  /// 传输交给「立即同步」或下一轮自动同步（边听边传会过于频繁）。
   void onLocalWrite(String key) {
     if (_suppressDirty || !_isSyncKey(key)) return;
     markLocalDirty();
@@ -252,12 +262,10 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 显式标记本机有未同步改动（测试 / 外部写入入口）。
   void markLocalDirty() {
-    if (!_localDirty) {
-      _localDirty = true;
-      unawaited(kv.setString(keyDirty, '1'));
-      notifyListeners();
-    }
-    _scheduleAutoPush();
+    if (_localDirty) return;
+    _localDirty = true;
+    unawaited(kv.setString(keyDirty, '1'));
+    notifyListeners();
   }
 
   /// 只有进入同步集的数据变更才算脏（缓存/接口参数/WebDAV 自身配置不计）。
@@ -273,31 +281,49 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  void _scheduleAutoPush() {
-    // 已有待执行的推送就不重置计时：连续写入（如播放进度）也能在
-    // pushDelay 后按时推送，而不是被无限延后。
-    if (_pushTimer?.isActive ?? false) return;
+  /// 自动同步计时器：只在「已绑定 + 开关打开」时运行。
+  void _startAutoTimer() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
     if (!autoSync || !bound) return;
-    _pushTimer = Timer(pushDelay, () {
-      _pushTimer = null;
-      unawaited(_autoPush());
-    });
+    _autoTimer = Timer.periodic(syncInterval, (_) => unawaited(_autoTick()));
   }
 
-  Future<void> _autoPush() async {
-    if (!autoSync || !bound || _busy || !hasLocalChanges) return;
+  void _stopAutoTimer() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    _lastAutoTickAt = null;
+  }
+
+  /// 一轮自动同步：先读云端清单（轻量 GET），只有「云端更新」或「本机有
+  /// 改动」才真正传快照 / 书籍，两端都没变化就什么都不传。
+  Future<WebdavSyncResult> _autoTick() async {
+    if (!autoSync || !bound || _busy) {
+      return const WebdavSyncResult.ok('无需同步');
+    }
     final creds = _creds();
-    if (creds == null) return;
+    if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
+    _lastAutoTickAt = DateTime.now();
     final res = await _guard(() async {
       final store = _store(creds.$1, creds.$2, creds.$3);
-      return _pushIfRemoteNotNewer(store);
+      await store.ensureDir(dir);
+      final remote = WebdavManifest.fromJson(
+        await store.getFile('$dir/$manifestFile'),
+      );
+      final since = lastSyncAt;
+      final remoteNewer = remote != null &&
+          (since == null || remote.updatedAt.isAfter(since.toUtc()));
+      if (remoteNewer) return _download(store, remote);
+      if (!_localDirty) {
+        return const WebdavSyncResult.ok('云端与本机一致，无需同步');
+      }
+      return _upload(store);
     });
-    if (!res.ok) debugPrint('[webdav] 自动推送失败：${res.message}');
+    if (!res.ok) debugPrint('[webdav] 自动同步失败：${res.message}');
+    return res;
   }
 
   Future<void> _markClean() async {
-    _pushTimer?.cancel();
-    _pushTimer = null;
     _localDirty = false;
     await kv.setString(keyDirty, '0');
   }
@@ -322,7 +348,8 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// 只上传（本机 → 云端）。
+  /// 只上传（本机 → 云端），供自动同步判定与测试复用；页面入口只有
+  /// [syncNow]。
   Future<WebdavSyncResult> upload() async {
     final creds = _creds();
     if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
@@ -333,7 +360,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// 只下载（云端 → 本机，覆盖本机数据）。
+  /// 只下载（云端 → 本机，覆盖本机数据），同上，页面不再单独暴露。
   Future<WebdavSyncResult> download() async {
     final creds = _creds();
     if (creds == null) return const WebdavSyncResult.fail('尚未绑定 WebDAV');
@@ -343,21 +370,20 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
         await store.getFile('$dir/$manifestFile'),
       );
       if (remote == null) {
-        return const WebdavSyncResult.fail('云端还没有数据，先「上传」一次');
+        return const WebdavSyncResult.fail('云端还没有数据，先「立即同步」一次');
       }
       return _download(store, remote);
     });
   }
 
-  /// 冷启动自动同步（[autoSync] 打开时由 DI 调用，失败静默）。
+  /// 自动同步起点（[autoSync] 打开时由 DI 调用，失败静默）。
   ///
-  /// 走 [syncNow] 的双向判定：云端自上次同步后有更新才下载，否则上传
-  /// 本机（含阅读/收听进度）。不能无条件 [download]，否则会把本机尚未
-  /// 推送的阅读记录覆盖掉。
+  /// 冷启动算作运行起点：先启动每小时计时器，再立刻跑一轮 [_autoTick]
+  /// 判定；不能无条件 [download]，否则会把本机尚未推送的阅读记录覆盖掉。
   Future<void> autoSyncOnStart() async {
-    if (!autoSync || !bound || _busy) return;
-    final res = await syncNow();
-    if (!res.ok) debugPrint('[webdav] 自动同步失败：${res.message}');
+    if (!autoSync || !bound) return;
+    _startAutoTimer();
+    await _autoTick();
   }
 
   /// 注册应用前后台监听：退到后台时自动推送本机改动。
@@ -374,6 +400,19 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       autoPushOnBackground();
+    } else if (state == AppLifecycleState.resumed) {
+      _resumeAutoSync();
+    }
+  }
+
+  /// 回到前台：计时器可能被系统长期挂起，重建一次；距上次检查已超过一个
+  /// 周期就立刻补一轮。
+  void _resumeAutoSync() {
+    if (!autoSync || !bound) return;
+    _startAutoTimer();
+    final last = _lastAutoTickAt;
+    if (last == null || DateTime.now().difference(last) >= syncInterval) {
+      unawaited(_autoTick());
     }
   }
 
@@ -406,8 +445,7 @@ class WebdavSyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _pushTimer?.cancel();
-    _pushTimer = null;
+    _stopAutoTimer();
     if (_lifecycleAttached) {
       WidgetsBinding.instance.removeObserver(this);
       _lifecycleAttached = false;

@@ -52,7 +52,7 @@ class FakeCloud implements CloudStore {
 
 class _Device {
   _Device()
-      : kv = MemoryKeyValueStore(),
+      : kv = TrackingKeyValueStore(MemoryKeyValueStore()),
         db = LocalDatabase(MemoryKeyValueStore()) {
     // db 与 kv 共用一台设备的本地库，便于断言
     service = BackupService(kv: kv, db: db);
@@ -62,9 +62,10 @@ class _Device {
       readerBooks: ReaderBookStore(kv),
       clientFactory: (_, _, _) => cloud!,
     );
+    kv.onWrite = sync.onLocalWrite;
   }
 
-  final MemoryKeyValueStore kv;
+  final TrackingKeyValueStore kv;
   final LocalDatabase db;
   late final BackupService service;
   late final WebdavSyncService sync;
@@ -205,7 +206,7 @@ void main() {
     );
   });
 
-  test('云端无清单：download 明确提示先上传', () async {
+  test('云端无清单：download 明确提示先同步', () async {
     final d = _Device();
     await d.sync.bind(
       url: 'https://dav.example.com/dav/',
@@ -214,7 +215,7 @@ void main() {
     );
     final res = await d.sync.download();
     expect(res.ok, isFalse);
-    expect(res.message, contains('先「上传」'));
+    expect(res.message, contains('云端还没有数据'));
   });
 
   test('未绑定时同步被拦下', () async {
@@ -315,7 +316,7 @@ void main() {
     );
   });
 
-  test('本地同步数据写入会置脏，并在防抖后自动上传', () async {
+  test('自动同步：开启后按周期检查，有本地改动才上传', () async {
     final kv = TrackingKeyValueStore(MemoryKeyValueStore());
     final db = LocalDatabase(kv);
     final backup = BackupService(kv: kv, db: db);
@@ -324,7 +325,7 @@ void main() {
       backup: backup,
       readerBooks: ReaderBookStore(kv),
       clientFactory: (_, _, _) => cloud!,
-      pushDelay: const Duration(milliseconds: 40),
+      syncInterval: const Duration(milliseconds: 60),
     );
     kv.onWrite = sync.onLocalWrite;
     await sync.bind(
@@ -332,14 +333,15 @@ void main() {
       username: 'u',
       password: 'p',
     );
-    await sync.setAutoSync(true);
+    // 先手动同步一次，再打开自动同步，避免与自动同步的首轮撞在 _busy 上
     expect((await sync.upload()).ok, isTrue);
+    await sync.setAutoSync(true);
     expect(sync.hasLocalChanges, isFalse);
 
-    // 同步集内的键：置脏并等待防抖自动推送
+    // 同步集内的键：置脏，等待一个周期后由自动同步推送
     await kv.setString('reader_history', '[{"bookId":"auto"}]');
     expect(sync.hasLocalChanges, isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await Future<void>.delayed(const Duration(milliseconds: 250));
     expect(sync.hasLocalChanges, isFalse);
     final snapshot = jsonDecode(
       utf8.decode(cloud!.blobs['kele-audio/snapshot.json']!),
@@ -352,5 +354,31 @@ void main() {
     // 非同步集内的缓存键：不置脏
     await kv.setString('some_cache_key', 'x');
     expect(sync.hasLocalChanges, isFalse);
+  });
+
+  test('自动同步关闭后不再按周期上传', () async {
+    final kv = TrackingKeyValueStore(MemoryKeyValueStore());
+    final db = LocalDatabase(kv);
+    final backup = BackupService(kv: kv, db: db);
+    final sync = WebdavSyncService(
+      kv: kv,
+      backup: backup,
+      readerBooks: ReaderBookStore(kv),
+      clientFactory: (_, _, _) => cloud!,
+      syncInterval: const Duration(milliseconds: 60),
+    );
+    kv.onWrite = sync.onLocalWrite;
+    await sync.bind(
+      url: 'https://dav.example.com/dav/',
+      username: 'u',
+      password: 'p',
+    );
+    await sync.setAutoSync(true);
+    await sync.setAutoSync(false);
+
+    await kv.setString('reader_history', '[{"bookId":"off"}]');
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(sync.hasLocalChanges, isTrue, reason: '关闭后不该再自动上传');
+    expect(cloud!.blobs['kele-audio/snapshot.json'], isNull);
   });
 }

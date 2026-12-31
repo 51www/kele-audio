@@ -89,7 +89,8 @@ class _WebdavPageState extends State<WebdavPage> {
           '同步到你自己绑定的 WebDAV 网盘：设置、书架收藏、收听/阅读进度、'
           '统计与划线，以及全部本地书文件（EPUB / PDF）。'
           '两端都绑同一个目录即可互通；同一时刻以「较新的一端」整体覆盖，'
-          '不做逐项合并。',
+          '不做逐项合并。同步方式只有两种：手动「立即同步」，或打开自动同步后'
+          '由应用每小时检查一次。',
           style: tokens.captionStyle,
         ),
       );
@@ -173,42 +174,28 @@ class _WebdavPageState extends State<WebdavPage> {
                 service.serverUrl ?? '',
                 style: tokens.titleStyle,
               ),
-              const SizedBox(height: 6),
+              SizedBox(height: tokens.spaceSm),
               Text(
                 '账号 ${service.username} · 目录 ${service.dir}',
                 style: tokens.captionStyle,
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: tokens.spaceXs),
               Text(
                 last == null ? '尚未同步过' : '上次同步：${_fmt(last)}',
                 style: tokens.captionStyle,
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: tokens.spaceMd),
               if (service.busy) ...[
                 const LinearProgressIndicator(),
-                const SizedBox(height: 12),
+                SizedBox(height: tokens.spaceSm),
               ],
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: service.busy ? null : () => _run(service.syncNow),
-                    icon: const Icon(Icons.sync_rounded, size: 18),
-                    label: const Text('立即同步'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: service.busy ? null : () => _run(service.upload),
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                    label: const Text('上传到云端'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        service.busy ? null : () => _downloadWithConfirm(service),
-                    icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                    label: const Text('从云端下载'),
-                  ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: service.busy ? null : () => _run(service.syncNow),
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: Text(service.busy ? '同步中…' : '立即同步'),
+                ),
               ),
             ],
           ),
@@ -220,12 +207,15 @@ class _WebdavPageState extends State<WebdavPage> {
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('启动与后台自动同步'),
-                subtitle: const Text(
-                  '启动时双向对比；改动后约 30 秒自动推送，退到后台立即推送',
+                title: Text('自动同步', style: tokens.sectionStyle),
+                subtitle: Text(
+                  service.autoSync
+                      ? '运行期间每小时同步一次；云端更新或本机有改动才传输'
+                      : '打开后，应用运行期间每小时同步一次',
+                  style: tokens.captionStyle,
                 ),
                 value: service.autoSync,
-                onChanged: service.setAutoSync,
+                onChanged: (v) => _setAuto(service, v),
               ),
               Align(
                 alignment: Alignment.centerRight,
@@ -272,29 +262,9 @@ class _WebdavPageState extends State<WebdavPage> {
     _toast(res.message);
   }
 
-  Future<void> _downloadWithConfirm(WebdavSyncService service) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('从云端下载'),
-        content: const Text(
-          '会用云端快照覆盖本机的设置、书架与进度，并补齐本机缺少的书籍文件。'
-          '本机新增的数据不会自动合并到云端。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('覆盖本机'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await _run(service.download);
+  Future<void> _setAuto(WebdavSyncService service, bool v) async {
+    await service.setAutoSync(v);
+    _toast(v ? '已开启自动同步：运行期间每小时一次' : '已关闭自动同步');
   }
 
   Future<void> _unbind(WebdavSyncService service) async {
